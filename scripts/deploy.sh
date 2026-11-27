@@ -11,6 +11,7 @@
 # Optional:
 #   DEPLOY_COMMIT      commit to deploy (default: $GITHUB_SHA or local HEAD)
 #   DEPLOY_TIMEOUT     seconds to wait for the deploy (default 1200)
+#   DEPLOY_ID          follow an already-started deploy instead of triggering one
 #
 # Locally, put these in an untracked file and run: set -a; . ./.deploy.env; set +a
 set -euo pipefail
@@ -44,11 +45,15 @@ if [[ $SKIP_CHECKS == 0 ]]; then
   (cd "$ROOT/backend" && cargo fmt -- --check && cargo clippy --all-targets -- -D warnings && cargo test)
 fi
 
-echo "==> Triggering Render deploy of ${COMMIT:0:12}"
-DEPLOY_ID=$(curl -sfS -X POST "${AUTH[@]}" -H "Content-Type: application/json" \
-  -d "{\"commitId\": \"$COMMIT\", \"clearCache\": \"do_not_clear\"}" "$API/deploys" | jq -r .id)
-[[ -n "$DEPLOY_ID" && "$DEPLOY_ID" != null ]] || die "Render did not return a deploy id"
-echo "    deploy $DEPLOY_ID"
+if [[ -n "${DEPLOY_ID:-}" ]]; then
+  echo "==> Following existing deploy $DEPLOY_ID"
+else
+  echo "==> Triggering Render deploy of ${COMMIT:0:12}"
+  DEPLOY_ID=$(curl -sfS -X POST "${AUTH[@]}" -H "Content-Type: application/json" \
+    -d "{\"commitId\": \"$COMMIT\", \"clearCache\": \"do_not_clear\"}" "$API/deploys" | jq -r .id)
+  [[ -n "$DEPLOY_ID" && "$DEPLOY_ID" != null ]] || die "Render did not return a deploy id"
+  echo "    deploy $DEPLOY_ID"
+fi
 
 echo "==> Waiting for deploy (timeout ${TIMEOUT}s)"
 deadline=$((SECONDS + TIMEOUT)); last=""

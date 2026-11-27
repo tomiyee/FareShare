@@ -4,7 +4,7 @@ A step-by-step guide to putting the API online, then keeping it updated.
 
 | Piece | Service | Defined in |
 |---|---|---|
-| API (Docker image) | Render, free web service | `render.yaml`, `backend/Dockerfile` |
+| API (Docker image) | Render, free web service | `scripts/render-setup.sh`, `backend/Dockerfile` |
 | Database | Neon, free Postgres | — (you create it in step 2) |
 | Deploy automation | GitHub Actions + `scripts/deploy.sh` | `.github/workflows/deploy.yml` |
 
@@ -29,10 +29,10 @@ None of the steps below are needed before then.
 
 ---
 
-## First-time setup (about 30 minutes)
+## First-time setup (about 15 minutes, mostly waiting for the build)
 
 ### Step 1: Push the code
-Render builds from GitHub, not from your machine. Make sure `main` on GitHub contains `render.yaml` and `backend/`.
+Render builds from GitHub, not from your machine. Push your branch and open a PR; step 4 merges it.
 
 ### Step 2: Create the database (Neon)
 **Status: done.**
@@ -58,57 +58,42 @@ Watch out for `neon init` and `neon deploy`: they write the Neon `DATABASE_URL` 
 - **Until a client app exists:** leave it empty. Google login responds with an error, and everything else works.
 - **Later:** create the IDs in Google Cloud Console → APIs & Services → Credentials → **Create OAuth client ID**, one per platform. Add them comma-separated in Render (step 4) and redeploy.
 
-### Step 4: Create the API service (Render)
-1. Sign up at https://render.com using your GitHub account.
-2. Go to Dashboard → **New** → **Blueprint**, pick this repo, then click **Apply**. Render reads `render.yaml` and creates the `fareshare-api` web service.
-3. When prompted for environment variables, enter:
+### Step 4: Merge the backend into `main`
+Render builds from `main`, so merge the backend PR first. The setup script checks this and stops if it isn't merged.
 
-   | Variable | Value |
-   |---|---|
-   | `DATABASE_URL` | `DATABASE_URL` from `backend/.env.neon` (pooled, `sslmode=verify-full`) |
-   | `GOOGLE_CLIENT_IDS` | Empty for now (see step 3) |
-   | `JWT_SECRET` | Leave it; Render generates it |
-
-   **Never add `DEV_AUTH`.** It lets anyone log in as anyone. The deploy script fails if it detects `DEV_AUTH`.
-4. Render runs the first build automatically. A Rust release build takes about 5–10 minutes on the free tier. Follow it under the service → **Logs**. It's done when you see:
-   ```
-   listening on http://0.0.0.0:10000 (Swagger UI at /swagger)
-   ```
-5. Check the service is up:
+### Step 5: Get a Render API key (the only dashboard step)
+1. Sign up at https://render.com. The repo is public, so Render doesn't need access to your GitHub account.
+2. Go to **Account Settings → API Keys → Create API Key**.
+3. Put the key in `backend/.deploy.env`, which is gitignored:
    ```sh
-   API_URL=https://fareshare-api.onrender.com     # your URL is shown at the top of the service page
-   curl $API_URL/health                            # -> ok
-   curl -i $API_URL/v1/groups                      # -> 401 (auth is enforced)
+   echo 'RENDER_API_KEY=rnd_...' > backend/.deploy.env && chmod 600 backend/.deploy.env
    ```
-   Swagger UI is at `$API_URL/swagger`.
 
-### Step 5: Enable scripted deploys
-After the first build, deploys don't happen automatically: `render.yaml` sets `autoDeploy: false`, so every deploy goes through `scripts/deploy.sh`, which verifies the result. The script needs three values:
-
-| Name | Where to get it |
-|---|---|
-| `RENDER_API_KEY` | Render → Account Settings → **API Keys** → Create API Key |
-| `RENDER_SERVICE_ID` | The `srv-…` part of the service's dashboard URL |
-| `API_URL` | The service URL from step 4 |
-
-**For CI:** in GitHub, go to repo **Settings → Environments → New environment**, name it `production`, and add:
-- secret `RENDER_API_KEY`
-- secret `RENDER_SERVICE_ID`
-- variable `API_URL`
-
-To approve each deploy by hand, add yourself under **Required reviewers** in that environment.
-
-**For your machine:** put the values in a gitignored file:
+### Step 6: Run the setup script
 ```sh
-cat > backend/.deploy.env <<'EOF'
-RENDER_API_KEY=rnd_...
-RENDER_SERVICE_ID=srv-...
-API_URL=https://fareshare-api.onrender.com
-EOF
+scripts/render-setup.sh --dry-run   # optional: show the service it would create (secrets masked)
+scripts/render-setup.sh
 ```
+The script uses the Render API to:
+1. **Create the `fareshare-api` web service:** free plan, Docker, `rootDir: backend`, region `virginia` (next to Neon's us-east-1), health check `/health`, auto-deploy off. If the service already exists, it updates it in place.
+2. **Set the service's environment variables:**
+   - `DATABASE_URL`, read from `backend/.env.neon`
+   - `JWT_SECRET`: generated on first run, then kept on later runs
+   - `GOOGLE_CLIENT_IDS`, empty unless set in the environment or in `.deploy.env`
+   - `RUST_LOG`
 
-### Step 6: Do a test deploy
-Use GitHub → **Actions** → **Deploy Backend** → **Run workflow** on `main`, or run it locally (next section). A green run means the whole pipeline works.
+   It never sets `DEV_AUTH`.
+3. **Save the deploy credentials** (`RENDER_SERVICE_ID` and `API_URL`) to `backend/.deploy.env`.
+4. **Store them in GitHub's `production` environment:** secrets `RENDER_API_KEY` and `RENDER_SERVICE_ID`, and variable `API_URL`. Secrets go to `gh` through stdin, never as command-line arguments.
+5. **Wait for the first build and smoke-test it,** through `scripts/deploy.sh`. The first Rust build takes about 5–10 minutes.
+
+The script is safe to re-run. Re-run it after changing service settings or env vars, e.g. to add Google client IDs:
+```sh
+GOOGLE_CLIENT_IDS=id1.apps.googleusercontent.com,id2... scripts/render-setup.sh
+```
+`--rotate-jwt` replaces `JWT_SECRET`, which signs everyone out.
+
+To approve each deploy by hand, add yourself under **Required reviewers** in GitHub → Settings → Environments → `production`.
 
 ---
 
@@ -149,10 +134,10 @@ The script refuses to deploy a commit that isn't on GitHub. It warns if `backend
   2. If data was damaged, restore from Neon (project → **Branches** → **Restore** to a point in time) or from a dump; see [backup-and-restore.md](backup-and-restore.md).
 
 ## Changing configuration
-In Render, go to the service → **Environment**, edit the value, then click **Save, rebuild, and deploy**.
+Re-run `scripts/render-setup.sh`. It's the source of truth for the service's settings and env vars. Edits made in the Render dashboard are overwritten on the next run.
 
 ## Rotating `JWT_SECRET`
-Change it as described under Changing configuration. All existing sessions become invalid, and users have to sign in again.
+Run `scripts/render-setup.sh --rotate-jwt`. All existing sessions become invalid, and users have to sign in again.
 
 ## Troubleshooting
 
@@ -165,7 +150,9 @@ Change it as described under Changing configuration. All existing sessions becom
 | `slow_acquire_threshold` warning at startup | Neon waking from idle (about 2 s). Expected. |
 | `failed to run database migrations` / `VersionMissing` | The database is ahead of this binary. You deployed an older commit after a migration; see Rollback. |
 | `deploy.sh`: "commit ... is not on any remote branch" | Push the commit first. |
-| `deploy.sh`: 401/403 from `api.render.com` | Wrong or expired `RENDER_API_KEY`, or the wrong `RENDER_SERVICE_ID`. |
+| `render-setup.sh` / `deploy.sh`: HTTP 401 from Render | Wrong or expired `RENDER_API_KEY`. The script prints Render's error message. |
+| `render-setup.sh`: "several workspaces" | Set `RENDER_OWNER_ID` to one of the IDs it lists. |
+| `render-setup.sh`: "merge the backend PR first" | `origin/main` doesn't contain `backend/Dockerfile` yet. |
 | `deploy.sh`: "DEV_AUTH appears to be ENABLED" | Remove `DEV_AUTH` from the Render environment **immediately** and redeploy. |
 | First request takes about 60 s | A free-tier cold start; expected (see below). |
 

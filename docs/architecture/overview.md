@@ -91,7 +91,7 @@ See [ADR 0002](decisions/0002-free-tier-hosting.md).
 - [x] v1 handlers: auth, groups, expenses, balances
 - [x] Google sign-in and bearer-token auth (plus dev login for local use)
 - [x] Module layout, typed errors, `PORT`, graceful shutdown
-- [x] Dockerfile, `render.yaml`, CI tests
+- [x] Dockerfile, `scripts/render-setup.sh` + `scripts/deploy.sh`, CI tests
 - [x] Integration tests against real Postgres
 - [ ] First deploy to Render and Neon
 - [ ] Backup workflow
