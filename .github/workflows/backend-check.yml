@@ -27,3 +27,29 @@ jobs:
       - name: Run Clippy (Linting)
         run: cargo clippy -- -D warnings
         working-directory: backend
+
+  rust-test:
+    name: Rust Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fareshare
+          POSTGRES_PASSWORD: fareshare
+          POSTGRES_DB: fareshare
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://fareshare:fareshare@localhost:5432/fareshare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - name: Run tests
+        run: cargo test
+        working-directory: backend

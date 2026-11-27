@@ -1,50 +1,50 @@
-use axum::{Json, Router, routing::get};
-use serde::{Deserialize, Serialize};
-use tower_http::cors::{Any, CorsLayer};
-use utoipa::{OpenApi, ToSchema};
-
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
-struct User {
-    id: u32,
-    name: String,
-}
-
-#[utoipa::path(
-    get,
-    path = "/users/{id}",
-    params(("id" = u32, Path, description = "User ID")),
-    responses(
-        (status = 200, description = "User found", body = User),
-        (status = 404, description = "User not found")
-    )
-)]
-async fn get_user() -> Json<User> {
-    Json(User {
-        id: 1,
-        name: "Alice".to_string(),
-    })
-}
-
-#[derive(OpenApi)]
-#[openapi(paths(get_user), components(schemas(User)))]
-struct ApiDoc;
+use backend::{AppState, app, config::Config};
+use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() {
-    // Create CORS middleware
-    let cors = CorsLayer::new().allow_origin(Any);
-
-    // build the app and define the routes for the different API endpoints
-    let app = Router::new()
-        .route("/users/{id}", get(get_user))
-        // Add the /swagger route to allow testing API endpoints
-        .merge(
-            utoipa_swagger_ui::SwaggerUi::new("/swagger")
-                .url("/api-docs/openapi.json", ApiDoc::openapi()),
+    dotenvy::dotenv().ok();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,tower_http=info".into()),
         )
-        .layer(cors);
+        .init();
 
-    // run our app with hyper, listening globally on port 3000
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    let config = Config::from_env().unwrap_or_else(|e| panic!("invalid config: {e}"));
+    if config.dev_auth {
+        tracing::warn!("DEV_AUTH is enabled: /v1/auth/dev allows login without Google");
+    }
+    let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
+    let db = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&database_url)
+        .await
+        .expect("failed to connect to Postgres");
+    sqlx::migrate!("./migrations")
+        .run(&db)
+        .await
+        .expect("failed to run database migrations");
+
+    let port = std::env::var("PORT").unwrap_or_else(|_| "3000".into());
+    let addr = format!("0.0.0.0:{port}");
+    let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind");
+    tracing::info!("listening on http://{addr} (Swagger UI at /swagger)");
+    axum::serve(listener, app(AppState::new(db, config)))
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .expect("server error");
+}
+
+/// Ctrl-C locally, SIGTERM from the host on deploy/restart.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c().await.ok();
+    };
+    let term = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("install SIGTERM handler")
+            .recv()
+            .await;
+    };
+    tokio::select! { _ = ctrl_c => {}, _ = term => {} }
 }

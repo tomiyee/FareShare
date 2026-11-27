@@ -21,7 +21,6 @@ frontend/.DS_Store
 
 # Rust / Cargo
 backend/target/
-backend/Cargo.lock
 backend/.cargo/
 backend/.rustc_info.json
 backend/.vscode/
@@ -49,3 +48,7 @@ desktop.ini
 .git/
 .gitignore
 .github/workflows/.DS_Store
+backend/.deploy.env
+backend/.env.neon
+backend/.neon
+backend/node_modules/
