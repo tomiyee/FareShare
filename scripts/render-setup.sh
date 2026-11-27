@@ -117,6 +117,7 @@ ENV_VARS=$(jq -n --arg db "$DATABASE_URL" --arg jwt "$JWT_SECRET" --arg g "$GOOG
   {key: "DATABASE_URL", value: $db},
   {key: "JWT_SECRET", value: $jwt},
   {key: "GOOGLE_CLIENT_IDS", value: $g},
+  {key: "RESTRICT_ACCESS", value: "true"},
   {key: "RUST_LOG", value: "info,tower_http=info"}
 ]')
 SERVICE_BODY=$(jq -n --arg owner "$OWNER_ID" --arg name "$SERVICE_NAME" --arg image "$IMAGE" \
@@ -129,7 +130,7 @@ SERVICE_BODY=$(jq -n --arg owner "$OWNER_ID" --arg name "$SERVICE_NAME" --arg im
 
 if [[ $DRY_RUN == 1 ]]; then
   echo "==> Dry run. Would $([[ -n "$existing" ]] && echo "update service $(jq -r .id <<<"$existing")" || echo "create service") with:"
-  jq '.envVars |= map(if .key == "RUST_LOG" or .value == "" then . else .value = "****" end)' <<<"$SERVICE_BODY"
+  jq '.envVars |= map(if .key == "RUST_LOG" or .key == "RESTRICT_ACCESS" or .value == "" then . else .value = "****" end)' <<<"$SERVICE_BODY"
   exit 0
 fi
 
@@ -176,5 +177,7 @@ fi
 cat <<MSG
 
 Done. $SERVICE_NAME is live at $API_URL  (Swagger UI: $API_URL/swagger)
+Access is restricted to the allowed_emails table. Add yourself with:
+  scripts/access.sh add you@gmail.com
 From now on, merging backend changes to main builds a new image and deploys it via GitHub Actions.
 MSG

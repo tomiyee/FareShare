@@ -91,6 +91,8 @@ The script first checks that the image for `origin/main` exists and is public. I
 4. **Store them in GitHub:** secrets `RENDER_API_KEY` and `RENDER_SERVICE_ID` in the `production` environment, and a repo-level variable `API_URL`. Setting `API_URL` is what turns on the workflow's deploy job. Secrets go to `gh` through stdin, never as command-line arguments.
 5. **Wait for the first deploy and smoke-test it,** through `scripts/deploy.sh`. Nothing is compiled; Render just pulls the image, which takes about a minute.
 
+It also sets `RESTRICT_ACCESS=true`, so only accounts on the access list can sign in. See step 8.
+
 The script is safe to re-run. Re-run it after changing service settings or env vars, e.g. to add Google client IDs:
 ```sh
 GOOGLE_CLIENT_IDS=id1.apps.googleusercontent.com,id2... scripts/render-setup.sh
@@ -98,6 +100,13 @@ GOOGLE_CLIENT_IDS=id1.apps.googleusercontent.com,id2... scripts/render-setup.sh
 `--rotate-jwt` replaces `JWT_SECRET`, which signs everyone out.
 
 To approve each deploy by hand, add yourself under **Required reviewers** in GitHub → Settings → Environments → `production`.
+
+### Step 8: Add yourself to the access list
+```sh
+scripts/access.sh add you@gmail.com "me"
+scripts/access.sh list
+```
+Changes take effect immediately, with no redeploy. Removing an entry (`scripts/access.sh remove <email>`) blocks that account on its next request. `add @example.com` allows a whole domain. The script talks to Neon directly, using `DATABASE_URL` from `backend/.env.neon` with full certificate verification, and needs `psql`. The table exists once a version with its migration has been deployed.
 
 ---
 
@@ -160,6 +169,8 @@ Run `scripts/render-setup.sh --rotate-jwt`. All existing sessions become invalid
 | `failed to run database migrations` / `VersionMissing` | The database is ahead of this binary. You deployed an older commit after a migration; see Rollback. |
 | `render-setup.sh` / `deploy.sh`: HTTP 401 from Render | Wrong or expired `RENDER_API_KEY`. The script prints Render's error message. |
 | `render-setup.sh`: "several workspaces" | Set `RENDER_OWNER_ID` to one of the IDs it lists. |
+| Sign-in returns 403 `forbidden` | The account isn't on the access list: `scripts/access.sh add <email>`. |
+| `access.sh`: "allowed_emails doesn't exist" | Deploy the version that adds the migration first. |
 | `deploy.sh`: "DEV_AUTH appears to be ENABLED" | Remove `DEV_AUTH` from the Render environment **immediately** and redeploy. |
 | First request takes about 60 s | A free-tier cold start; expected (see below). |
 

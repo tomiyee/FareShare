@@ -53,15 +53,20 @@ impl Resp {
 
 impl Api {
     pub fn new(db: PgPool) -> Self {
-        Api(app(AppState::new(
-            db,
-            Config {
-                jwt_secret: "test-secret-test-secret-test-secret".into(),
-                google_client_ids: vec![],
-                dev_auth: true,
-                token_ttl_days: 1,
-            },
-        )))
+        Self::with_config(db, |_| {})
+    }
+
+    /// Like `new`, but lets a test tweak the config (e.g. turn on `restrict_access`).
+    pub fn with_config(db: PgPool, tweak: impl FnOnce(&mut Config)) -> Self {
+        let mut config = Config {
+            jwt_secret: "test-secret-test-secret-test-secret".into(),
+            google_client_ids: vec![],
+            dev_auth: true,
+            token_ttl_days: 1,
+            restrict_access: false,
+        };
+        tweak(&mut config);
+        Api(app(AppState::new(db, config)))
     }
 
     pub async fn call(

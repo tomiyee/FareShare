@@ -57,6 +57,7 @@ scripts/deploy.sh          # deploy to Render and smoke-test (used locally and b
 | `JWT_SECRET` | yes | At least 32 characters. Signs session tokens. |
 | `GOOGLE_CLIENT_IDS` | prod | Comma-separated OAuth client IDs accepted as ID-token audiences |
 | `DEV_AUTH` | no | `true` enables `POST /v1/auth/dev`. Local development only. |
+| `RESTRICT_ACCESS` | no | `true`: only accounts in `allowed_emails` may sign in or use the API. An empty list means nobody gets in. On in production. |
 | `PORT` | no | Defaults to 3000. Render sets it automatically. |
 | `TOKEN_TTL_DAYS` | no | Defaults to 30 |
 | `RUST_LOG` | no | e.g. `info,tower_http=info` |

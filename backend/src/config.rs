@@ -9,6 +9,8 @@ pub struct Config {
     /// Enables `POST /v1/auth/dev`, which logs in without Google. Never enable in production.
     pub dev_auth: bool,
     pub token_ttl_days: i64,
+    /// Only accounts in the `allowed_emails` table may sign in or use the API.
+    pub restrict_access: bool,
 }
 
 impl Config {
@@ -24,6 +26,7 @@ impl Config {
             .filter(|s| !s.is_empty())
             .collect();
         let dev_auth = env::var("DEV_AUTH").is_ok_and(|v| v == "true" || v == "1");
+        let restrict_access = env::var("RESTRICT_ACCESS").is_ok_and(|v| v == "true" || v == "1");
         let token_ttl_days = env::var("TOKEN_TTL_DAYS")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -33,6 +36,7 @@ impl Config {
             google_client_ids,
             dev_auth,
             token_ttl_days,
+            restrict_access,
         })
     }
 }

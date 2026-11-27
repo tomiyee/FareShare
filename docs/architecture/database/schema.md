@@ -74,6 +74,18 @@ Indexes:
 - **Index:** `debtor_id`.
 - **The payer's own share is stored as a split row too**, which keeps the balance math uniform.
 
+### `allowed_emails`
+The access list, added in `20261128000000_allowed_emails.sql`. It's enforced only when `RESTRICT_ACCESS=true`. Manage it with `scripts/access.sh`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `email` | TEXT PK | A lowercase email like `alice@gmail.com`, or a whole domain like `@example.com` |
+| `note` | TEXT | Optional, e.g. "Tommy's phone" |
+| `added_at` | TIMESTAMPTZ | |
+
+- **At sign-in:** an email that isn't listed gets a 403, and no `users` row is created for it.
+- **On every request:** the caller's email is checked again, so removing an entry revokes that account's existing sessions on its next request.
+
 ## Invariants
 | Invariant | Enforced by |
 |---|---|

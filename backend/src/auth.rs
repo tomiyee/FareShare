@@ -39,7 +39,8 @@ pub fn issue_token(secret: &str, user_id: Uuid, ttl_days: i64) -> AppResult<Stri
     .map_err(|e| AppError::Internal(format!("token encode: {e}")))
 }
 
-/// Extractor: the authenticated caller's user ID. Rejects with 401.
+/// Extractor: the authenticated caller's user ID. Rejects with 401, or 403
+/// when access is restricted and the account isn't on the access list.
 pub struct AuthUser(pub Uuid);
 
 impl FromRequestParts<AppState> for AuthUser {
@@ -58,6 +59,9 @@ impl FromRequestParts<AppState> for AuthUser {
             &Validation::new(Algorithm::HS256),
         )
         .map_err(|_| AppError::Unauthorized)?;
+        if state.config.restrict_access {
+            crate::access::check_user(&state.db, data.claims.sub).await?;
+        }
         Ok(AuthUser(data.claims.sub))
     }
 }

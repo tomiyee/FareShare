@@ -39,6 +39,14 @@ Every non-2xx response uses this body:
 | 409 | Conflict, e.g. deleting a member who still has an outstanding balance |
 | 422 | A domain invariant was violated (see below) |
 
+## Access list
+When the server runs with `RESTRICT_ACCESS=true` (production does), only accounts in the `allowed_emails` table can use the API:
+- **Sign-in:** an account that isn't listed gets `403 forbidden` from `POST /v1/auth/google` (and `/v1/auth/dev`), and receives no token.
+- **Requests:** every authenticated request re-checks the caller, so removing an entry blocks that account immediately, even if its token hasn't expired.
+- **Empty list:** nobody gets in.
+
+Manage the list with `scripts/access.sh list | add <email> | add @<domain> | remove <email>`.
+
 ## Endpoints
 
 ### Auth and users

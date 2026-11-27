@@ -33,6 +33,9 @@ async fn upsert_user(
     name: &str,
     avatar_url: Option<&str>,
 ) -> AppResult<AuthResponse> {
+    if state.config.restrict_access {
+        crate::access::check_email(&state.db, email).await?;
+    }
     let user: User = sqlx::query_as(
         "INSERT INTO users (google_sub, email, name, avatar_url) VALUES ($1, $2, $3, $4)
          ON CONFLICT (google_sub) DO UPDATE

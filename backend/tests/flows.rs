@@ -458,3 +458,74 @@ async fn feed_pagination(db: PgPool) {
     let expected: Vec<String> = (0..25).rev().map(|i| format!("e{i:02}")).collect();
     assert_eq!(seen, expected);
 }
+
+/// With RESTRICT_ACCESS on, only accounts in `allowed_emails` can sign in or
+/// use the API, and removing an entry revokes existing sessions immediately.
+#[sqlx::test]
+async fn access_list(db: PgPool) {
+    let api = Api::with_config(db.clone(), |c| c.restrict_access = true);
+    let allow = |email: &'static str| {
+        let db = db.clone();
+        async move {
+            sqlx::query("INSERT INTO allowed_emails (email) VALUES ($1)")
+                .bind(email)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+    };
+    let login = |email: &str| {
+        api.call(
+            Method::POST,
+            "/v1/auth/dev",
+            None,
+            Some(json!({"email": email, "name": "x"})),
+        )
+    };
+
+    // Empty list fails closed.
+    login("alice@gmail.com")
+        .await
+        .expect_error(StatusCode::FORBIDDEN, "forbidden");
+
+    // Listed email gets in (case-insensitively); others don't, and no user row is created for them.
+    allow("alice@gmail.com").await;
+    let alice = login("Alice@Gmail.com").await.expect(StatusCode::OK);
+    let token = alice["token"].as_str().unwrap().to_string();
+    login("mallory@gmail.com")
+        .await
+        .expect_error(StatusCode::FORBIDDEN, "forbidden");
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE email = 'mallory@gmail.com'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+
+    // Whole-domain entries.
+    allow("@example.com").await;
+    login("bob@example.com").await.expect(StatusCode::OK);
+    login("bob@notexample.com")
+        .await
+        .expect_error(StatusCode::FORBIDDEN, "forbidden");
+
+    // Alice's session works until she's removed, then fails on the very next request.
+    let alice_user = User {
+        id: alice["user"]["id"].as_str().unwrap().into(),
+        token,
+        email: "alice@gmail.com".into(),
+    };
+    api.call(Method::GET, "/v1/me", Some(&alice_user), None)
+        .await
+        .expect(StatusCode::OK);
+    sqlx::query("DELETE FROM allowed_emails WHERE email = 'alice@gmail.com'")
+        .execute(&db)
+        .await
+        .unwrap();
+    api.call(Method::GET, "/v1/me", Some(&alice_user), None)
+        .await
+        .expect_error(StatusCode::FORBIDDEN, "forbidden");
+
+    // Without RESTRICT_ACCESS, the list is ignored.
+    let open = Api::new(db.clone());
+    open.user("anyone").await;
+}
