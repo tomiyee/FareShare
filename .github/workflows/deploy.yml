@@ -9,6 +9,12 @@ concurrency:
   group: deploy-backend
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/tomiyee/fareshare-api
+
 jobs:
   test:
     name: Tests
@@ -36,9 +42,36 @@ jobs:
       - run: cargo fmt -- --check && cargo clippy --all-targets -- -D warnings && cargo test
         working-directory: backend
 
+  image:
+    name: Build and push image
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   deploy:
     name: Deploy to Render
-    needs: test
+    needs: image
+    # Skipped until scripts/render-setup.sh has created the service and set API_URL.
+    if: vars.API_URL != ''
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -48,3 +81,4 @@ jobs:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
           API_URL: ${{ vars.API_URL }}
+          DEPLOY_IMAGE: ${{ env.IMAGE }}:${{ github.sha }}

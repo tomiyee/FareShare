@@ -19,3 +19,4 @@ Template:
 |---|---|---|
 | [0001](0001-client-server-over-p2p.md) | Client-server over peer-to-peer | Accepted |
 | [0002](0002-free-tier-hosting.md) | Free-tier hosting (Neon + Render) | Proposed |
+| [0003](0003-build-images-in-ci.md) | Build images in CI; Render runs prebuilt images | Accepted |

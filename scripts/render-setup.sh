@@ -2,12 +2,14 @@
 # One-time (re-runnable) setup of the backend on Render, via the Render API.
 #
 # Creates the `fareshare-api` web service if it doesn't exist, otherwise
-# updates it in place. Sets its environment variables, stores the deploy
+# updates it in place. The service runs prebuilt images from
+# ghcr.io/tomiyee/fareshare-api (built by GitHub Actions), so Render never builds. Sets its environment variables, stores the deploy
 # credentials in backend/.deploy.env and in the GitHub `production`
 # environment, then waits for the deploy and smoke-tests it.
 #
 # Before running:
-#   1. Merge the backend into `main` (Render builds from GitHub `main`).
+#   1. The Deploy Backend workflow must have pushed an image for origin/main, and the
+#      GHCR package must be public (the script checks both).
 #   2. Create a Render API key: dashboard → Account Settings → API Keys, and put it in
 #      backend/.deploy.env (gitignored) as:   RENDER_API_KEY=rnd_...
 #   3. backend/.env.neon must contain the Neon DATABASE_URL (sslmode=verify-full).
@@ -25,9 +27,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEPLOY_ENV="$ROOT/backend/.deploy.env"
 NEON_ENV="$ROOT/backend/.env.neon"
 SERVICE_NAME="fareshare-api"
-REPO_URL="https://github.com/tomiyee/FareShare"
 GH_REPO="tomiyee/FareShare"
-BRANCH="main"
+IMAGE_REPO="ghcr.io/tomiyee/fareshare-api"
 REGION="${RENDER_REGION:-virginia}"
 API="https://api.render.com/v1"
 
@@ -78,10 +79,19 @@ render() {  # render METHOD PATH [JSON_BODY]  → response body; dies with Rende
 }
 
 echo "==> Checking prerequisites"
-git -C "$ROOT" fetch -q origin "$BRANCH"
-git -C "$ROOT" cat-file -e "origin/$BRANCH:backend/Dockerfile" 2>/dev/null \
-  || die "origin/$BRANCH has no backend/Dockerfile yet; merge the backend PR first"
-echo "    origin/$BRANCH contains the backend"
+git -C "$ROOT" fetch -q origin main
+COMMIT=$(git -C "$ROOT" rev-parse origin/main)
+IMAGE="$IMAGE_REPO:$COMMIT"
+image_public() {
+  local ref=${1#ghcr.io/} repo tag token
+  repo=${ref%:*}; tag=${ref##*:}
+  token=$(curl -sf "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token) || return 1
+  curl -sf -o /dev/null -H "Authorization: Bearer $token" \
+    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json" \
+    "https://ghcr.io/v2/$repo/manifests/$tag"
+}
+image_public "$IMAGE" || die "$IMAGE is not pullable. Either the Deploy Backend workflow hasn't pushed it yet, or the package is private: make it public at https://github.com/users/tomiyee/packages/container/fareshare-api/settings (Danger Zone → Change visibility)"
+echo "    image $IMAGE is public"
 
 OWNER_ID="${RENDER_OWNER_ID:-}"
 if [[ -z "$OWNER_ID" ]]; then
@@ -109,14 +119,12 @@ ENV_VARS=$(jq -n --arg db "$DATABASE_URL" --arg jwt "$JWT_SECRET" --arg g "$GOOG
   {key: "GOOGLE_CLIENT_IDS", value: $g},
   {key: "RUST_LOG", value: "info,tower_http=info"}
 ]')
-SERVICE_BODY=$(jq -n --arg owner "$OWNER_ID" --arg name "$SERVICE_NAME" --arg repo "$REPO_URL" \
-  --arg branch "$BRANCH" --arg region "$REGION" --argjson env "$ENV_VARS" '{
-  type: "web_service", name: $name, ownerId: $owner, repo: $repo, branch: $branch,
-  rootDir: "backend", envVars: $env,
-  serviceDetails: {
-    runtime: "docker", plan: "free", region: $region, healthCheckPath: "/health",
-    envSpecificDetails: { dockerfilePath: "./Dockerfile", dockerContext: "." }
-  }
+SERVICE_BODY=$(jq -n --arg owner "$OWNER_ID" --arg name "$SERVICE_NAME" --arg image "$IMAGE" \
+  --arg region "$REGION" --argjson env "$ENV_VARS" '{
+  type: "web_service", name: $name, ownerId: $owner,
+  image: { ownerId: $owner, imagePath: $image },
+  envVars: $env,
+  serviceDetails: { runtime: "image", plan: "free", region: $region, healthCheckPath: "/health" }
 }')
 
 if [[ $DRY_RUN == 1 ]]; then
@@ -127,7 +135,7 @@ fi
 
 DEPLOY_ID=""
 if [[ -z "$existing" ]]; then
-  echo "==> Creating Render service $SERVICE_NAME ($REGION, free)"
+  echo "==> Creating Render service $SERVICE_NAME ($REGION, free, image-backed)"
   created=$(render POST "/services" "$SERVICE_BODY")
   SERVICE_ID=$(jq -r '.service.id' <<<"$created")
   DEPLOY_ID=$(jq -r '.deployId // empty' <<<"$created")
@@ -135,8 +143,10 @@ if [[ -z "$existing" ]]; then
 else
   SERVICE_ID=$(jq -r .id <<<"$existing")
   API_URL=$(jq -r '.serviceDetails.url // empty' <<<"$existing")
+  [[ "$(jq -r '.serviceDetails.runtime // empty' <<<"$existing")" == "image" ]] \
+    || die "service $SERVICE_ID builds from Git, not from an image; delete it in the Render dashboard and re-run"
   echo "==> Updating existing service $SERVICE_ID"
-  render PATCH "/services/$SERVICE_ID" "$(jq '{branch, rootDir, serviceDetails: {healthCheckPath: .serviceDetails.healthCheckPath, envSpecificDetails: .serviceDetails.envSpecificDetails}}' <<<"$SERVICE_BODY")" >/dev/null
+  render PATCH "/services/$SERVICE_ID" "$(jq '{serviceDetails: {healthCheckPath: .serviceDetails.healthCheckPath}}' <<<"$SERVICE_BODY")" >/dev/null
   render PUT "/services/$SERVICE_ID/env-vars" "$ENV_VARS" >/dev/null
   echo "    settings and env vars updated"
 fi
@@ -153,11 +163,10 @@ echo "==> Storing secrets in GitHub environment 'production' ($GH_REPO)"
 gh api -X PUT "repos/$GH_REPO/environments/production" --silent
 printf '%s' "$RENDER_API_KEY" | gh secret set RENDER_API_KEY --env production --repo "$GH_REPO"
 printf '%s' "$SERVICE_ID" | gh secret set RENDER_SERVICE_ID --env production --repo "$GH_REPO"
-gh variable set API_URL --env production --repo "$GH_REPO" --body "$API_URL"
+gh variable set API_URL --repo "$GH_REPO" --body "$API_URL"   # repo-level: the workflow's job `if` reads it
 
 echo "==> Deploying"
 export RENDER_API_KEY RENDER_SERVICE_ID="$SERVICE_ID" API_URL
-COMMIT=$(git -C "$ROOT" rev-parse "origin/$BRANCH")
 if [[ -n "$DEPLOY_ID" ]]; then
   DEPLOY_ID="$DEPLOY_ID" DEPLOY_COMMIT="$COMMIT" "$ROOT/scripts/deploy.sh" --skip-checks
 else
@@ -167,5 +176,5 @@ fi
 cat <<MSG
 
 Done. $SERVICE_NAME is live at $API_URL  (Swagger UI: $API_URL/swagger)
-From now on, merging backend changes to main deploys automatically via GitHub Actions.
+From now on, merging backend changes to main builds a new image and deploys it via GitHub Actions.
 MSG

@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
-# Deploy the backend to Render and verify it's healthy. Works locally and in CI.
+# Deploy a prebuilt backend image to Render and verify it's healthy. Works locally and in CI.
 #
-#   scripts/deploy.sh               deploy the current commit (must be pushed to GitHub)
-#   scripts/deploy.sh --skip-checks skip local fmt/clippy/tests (CI runs them in an earlier job)
+# Images are built by GitHub Actions (.github/workflows/deploy.yml) and pushed to
+# ghcr.io/tomiyee/fareshare-api:<commit sha>. Render only pulls and runs them, so
+# deploys use no Render build minutes.
 #
-# Required env:
-#   RENDER_API_KEY     Render → Account Settings → API Keys
-#   RENDER_SERVICE_ID  srv-... (in the service URL on the Render dashboard)
-#   API_URL            e.g. https://fareshare-api.onrender.com
+#   scripts/deploy.sh                 deploy the image for origin/main
+#   scripts/deploy.sh --skip-checks   skip local fmt/clippy/tests (CI runs them earlier)
+#   DEPLOY_COMMIT=<sha> scripts/deploy.sh --skip-checks   deploy (or roll back to) that commit's image
+#
+# Required env (locally: set -a; . backend/.deploy.env; set +a):
+#   RENDER_API_KEY, RENDER_SERVICE_ID, API_URL
 # Optional:
-#   DEPLOY_COMMIT      commit to deploy (default: $GITHUB_SHA or local HEAD)
-#   DEPLOY_TIMEOUT     seconds to wait for the deploy (default 1200)
-#   DEPLOY_ID          follow an already-started deploy instead of triggering one
-#
-# Locally, put these in an untracked file and run: set -a; . ./.deploy.env; set +a
+#   DEPLOY_COMMIT   commit whose image to deploy (default: $GITHUB_SHA, else origin/main)
+#   DEPLOY_IMAGE    full image reference, overriding DEPLOY_COMMIT
+#   DEPLOY_ID       follow an already-started Render deploy instead of triggering one
+#   DEPLOY_TIMEOUT  seconds to wait (default 900)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+IMAGE_REPO="ghcr.io/tomiyee/fareshare-api"
 SKIP_CHECKS=0
 [[ "${1:-}" == "--skip-checks" ]] && SKIP_CHECKS=1
 
@@ -26,19 +29,24 @@ for v in RENDER_API_KEY RENDER_SERVICE_ID API_URL; do
 done
 command -v jq >/dev/null || die "jq is required"
 
-COMMIT="${DEPLOY_COMMIT:-${GITHUB_SHA:-$(git -C "$ROOT" rev-parse HEAD)}}"
-TIMEOUT="${DEPLOY_TIMEOUT:-1200}"
+if [[ -z "${DEPLOY_COMMIT:-}" && -z "${GITHUB_SHA:-}" ]]; then
+  git -C "$ROOT" fetch -q origin main
+fi
+COMMIT="${DEPLOY_COMMIT:-${GITHUB_SHA:-$(git -C "$ROOT" rev-parse origin/main)}}"
+IMAGE="${DEPLOY_IMAGE:-$IMAGE_REPO:$COMMIT}"
+TIMEOUT="${DEPLOY_TIMEOUT:-900}"
 API="https://api.render.com/v1/services/$RENDER_SERVICE_ID"
 AUTH=(-H "Authorization: Bearer $RENDER_API_KEY" -H "Accept: application/json")
 
-# Render builds from GitHub, not from this machine, so the commit must be pushed.
-if [[ -z "${GITHUB_ACTIONS:-}" ]]; then
-  [[ -z "$(git -C "$ROOT" status --porcelain -- backend)" ]] \
-    || echo "warning: backend/ has uncommitted changes; they will NOT be deployed" >&2
-  git -C "$ROOT" fetch -q origin
-  git -C "$ROOT" branch -r --contains "$COMMIT" | grep -q . \
-    || die "commit $COMMIT is not on any remote branch; push it first"
-fi
+# True if an image tag is publicly pullable from GHCR (Render pulls anonymously).
+image_public() {
+  local ref=${1#ghcr.io/} repo tag token
+  repo=${ref%:*}; tag=${ref##*:}
+  token=$(curl -sf "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token) || return 1
+  curl -sf -o /dev/null -H "Authorization: Bearer $token" \
+    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json" \
+    "https://ghcr.io/v2/$repo/manifests/$tag"
+}
 
 if [[ $SKIP_CHECKS == 0 ]]; then
   echo "==> Running checks"
@@ -48,9 +56,11 @@ fi
 if [[ -n "${DEPLOY_ID:-}" ]]; then
   echo "==> Following existing deploy $DEPLOY_ID"
 else
-  echo "==> Triggering Render deploy of ${COMMIT:0:12}"
-  DEPLOY_ID=$(curl -sfS -X POST "${AUTH[@]}" -H "Content-Type: application/json" \
-    -d "{\"commitId\": \"$COMMIT\", \"clearCache\": \"do_not_clear\"}" "$API/deploys" | jq -r .id)
+  echo "==> Checking image $IMAGE"
+  image_public "$IMAGE" || die "$IMAGE is not pullable. Either CI hasn't built it yet (check the Deploy Backend run for that commit), or the package is private: make it public at https://github.com/users/tomiyee/packages/container/fareshare-api/settings"
+  echo "==> Triggering Render deploy"
+  DEPLOY_ID=$(jq -n --arg img "$IMAGE" '{imageUrl: $img}' \
+    | curl -sfS -X POST "${AUTH[@]}" -H "Content-Type: application/json" --data-binary @- "$API/deploys" | jq -r .id)
   [[ -n "$DEPLOY_ID" && "$DEPLOY_ID" != null ]] || die "Render did not return a deploy id"
   echo "    deploy $DEPLOY_ID"
 fi
@@ -63,7 +73,7 @@ while :; do
   case "$status" in
     live) break ;;
     build_failed|update_failed|canceled|deactivated|pre_deploy_failed)
-      die "deploy $DEPLOY_ID ended with status '$status' (see Render dashboard logs)" ;;
+      die "deploy $DEPLOY_ID ended with status '$status' (see the service's Logs in the Render dashboard)" ;;
   esac
   (( SECONDS < deadline )) || die "timed out waiting for deploy $DEPLOY_ID"
   sleep 10
@@ -81,4 +91,4 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: applicat
   -d '{"email":"x@x.x","name":"x"}' "$API_URL/v1/auth/dev")
 [[ "$code" == 404 ]] || die "DEV_AUTH appears to be ENABLED in production (got $code); disable it now"
 
-echo "==> Deployed ${COMMIT:0:12} to $API_URL"
+echo "==> Deployed $IMAGE to $API_URL"
