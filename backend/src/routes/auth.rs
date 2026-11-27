@@ -1,0 +1,101 @@
+use axum::{Json, extract::State};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::{
+    AppState,
+    auth::{AuthUser, issue_token},
+    error::{AppError, AppResult},
+    models::User,
+};
+
+#[derive(Deserialize, ToSchema)]
+pub struct GoogleLogin {
+    pub id_token: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct DevLogin {
+    pub email: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct AuthResponse {
+    pub token: String,
+    pub user: User,
+}
+
+async fn upsert_user(
+    state: &AppState,
+    google_sub: &str,
+    email: &str,
+    name: &str,
+    avatar_url: Option<&str>,
+) -> AppResult<AuthResponse> {
+    let user: User = sqlx::query_as(
+        "INSERT INTO users (google_sub, email, name, avatar_url) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (google_sub) DO UPDATE
+           SET email = EXCLUDED.email, name = EXCLUDED.name, avatar_url = EXCLUDED.avatar_url
+         RETURNING id, email, name, avatar_url, created_at",
+    )
+    .bind(google_sub)
+    .bind(email)
+    .bind(name)
+    .bind(avatar_url)
+    .fetch_one(&state.db)
+    .await?;
+    let token = issue_token(
+        &state.config.jwt_secret,
+        user.id,
+        state.config.token_ttl_days,
+    )?;
+    Ok(AuthResponse { token, user })
+}
+
+/// Exchange a Google ID token for a FareShare session token.
+#[utoipa::path(post, path = "/v1/auth/google", tag = "auth", request_body = GoogleLogin,
+    responses((status = 200, body = AuthResponse), (status = 401, body = crate::error::ErrorBody)))]
+pub async fn google_login(
+    State(state): State<AppState>,
+    Json(body): Json<GoogleLogin>,
+) -> AppResult<Json<AuthResponse>> {
+    let c = state.google.verify(&body.id_token).await?;
+    let name = c.name.as_deref().unwrap_or(&c.email).to_string();
+    Ok(Json(
+        upsert_user(&state, &c.sub, &c.email, &name, c.picture.as_deref()).await?,
+    ))
+}
+
+/// Local-development login without Google. Only enabled when `DEV_AUTH=true`.
+#[utoipa::path(post, path = "/v1/auth/dev", tag = "auth", request_body = DevLogin,
+    responses((status = 200, body = AuthResponse), (status = 404, description = "Dev auth disabled")))]
+pub async fn dev_login(
+    State(state): State<AppState>,
+    Json(body): Json<DevLogin>,
+) -> AppResult<Json<AuthResponse>> {
+    if !state.config.dev_auth {
+        return Err(AppError::NotFound);
+    }
+    let email = body.email.trim().to_lowercase();
+    if email.is_empty() || body.name.trim().is_empty() {
+        return Err(AppError::BadRequest("email and name are required".into()));
+    }
+    let sub = format!("dev:{email}");
+    Ok(Json(
+        upsert_user(&state, &sub, &email, body.name.trim(), None).await?,
+    ))
+}
+
+/// The current user.
+#[utoipa::path(get, path = "/v1/me", tag = "auth", security(("bearer" = [])),
+    responses((status = 200, body = User), (status = 401, body = crate::error::ErrorBody)))]
+pub async fn me(State(state): State<AppState>, AuthUser(uid): AuthUser) -> AppResult<Json<User>> {
+    let user =
+        sqlx::query_as("SELECT id, email, name, avatar_url, created_at FROM users WHERE id = $1")
+            .bind(uid)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or(AppError::Unauthorized)?;
+    Ok(Json(user))
+}

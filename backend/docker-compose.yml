@@ -1,0 +1,21 @@
+# Local Postgres for `cargo run` and `cargo test`:  docker compose up -d db
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: fareshare
+      POSTGRES_PASSWORD: fareshare
+      POSTGRES_DB: fareshare
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fareshare"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+
+volumes:
+  pgdata:
