@@ -75,7 +75,7 @@ scripts/render-setup.sh --dry-run   # optional: show the service it would create
 scripts/render-setup.sh
 ```
 The script uses the Render API to:
-1. **Create the `fareshare-api` web service:** free plan, Docker, `rootDir: backend`, region `virginia` (next to Neon's us-east-1), health check `/health`, auto-deploy off. If the service already exists, it updates it in place.
+1. **Create the `fareshare-api` web service:** free plan, Docker, `rootDir: backend`, region `virginia` (next to Neon's us-east-1), health check `/health`. Auto-deploy is left at whatever Render has (on by default) and never changed by the script. If the service already exists, it updates it in place.
 2. **Set the service's environment variables:**
    - `DATABASE_URL`, read from `backend/.env.neon`
    - `JWT_SECRET`: generated on first run, then kept on later runs

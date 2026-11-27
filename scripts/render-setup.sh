@@ -112,7 +112,7 @@ ENV_VARS=$(jq -n --arg db "$DATABASE_URL" --arg jwt "$JWT_SECRET" --arg g "$GOOG
 SERVICE_BODY=$(jq -n --arg owner "$OWNER_ID" --arg name "$SERVICE_NAME" --arg repo "$REPO_URL" \
   --arg branch "$BRANCH" --arg region "$REGION" --argjson env "$ENV_VARS" '{
   type: "web_service", name: $name, ownerId: $owner, repo: $repo, branch: $branch,
-  autoDeploy: "no", rootDir: "backend", envVars: $env,
+  rootDir: "backend", envVars: $env,
   serviceDetails: {
     runtime: "docker", plan: "free", region: $region, healthCheckPath: "/health",
     envSpecificDetails: { dockerfilePath: "./Dockerfile", dockerContext: "." }
@@ -136,7 +136,7 @@ else
   SERVICE_ID=$(jq -r .id <<<"$existing")
   API_URL=$(jq -r '.serviceDetails.url // empty' <<<"$existing")
   echo "==> Updating existing service $SERVICE_ID"
-  render PATCH "/services/$SERVICE_ID" "$(jq '{autoDeploy, branch, rootDir, serviceDetails: {healthCheckPath: .serviceDetails.healthCheckPath, envSpecificDetails: .serviceDetails.envSpecificDetails}}' <<<"$SERVICE_BODY")" >/dev/null
+  render PATCH "/services/$SERVICE_ID" "$(jq '{branch, rootDir, serviceDetails: {healthCheckPath: .serviceDetails.healthCheckPath, envSpecificDetails: .serviceDetails.envSpecificDetails}}' <<<"$SERVICE_BODY")" >/dev/null
   render PUT "/services/$SERVICE_ID/env-vars" "$ENV_VARS" >/dev/null
   echo "    settings and env vars updated"
 fi
