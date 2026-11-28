@@ -75,6 +75,11 @@ render() {  # render METHOD PATH [JSON_BODY]  → response body; dies with Rende
   if [[ "$code" != 2* ]]; then
     echo "error: Render API $method $path -> HTTP $code" >&2
     jq -r '.message // .' "$out" >&2 2>/dev/null || cat "$out" >&2
+    if grep -qiE 'scope|permission' "$out"; then
+      echo "hint: create a Render API key with read & write access to services, deploys and env vars" >&2
+    elif grep -qiE 'repo|github|git provider' "$out"; then
+      echo "hint: in Render, connect GitHub and give its app access to FareShare (step 1 in the header)" >&2
+    fi
     rm -f "$out"; exit 1
   fi
   cat "$out"; rm -f "$out"
@@ -103,7 +108,10 @@ existing=$(render GET "/services?name=$SERVICE_NAME&ownerId=$OWNER_ID&limit=20" 
 JWT_SECRET=""
 if [[ -n "$existing" && $ROTATE_JWT == 0 ]]; then
   sid=$(jq -r .id <<<"$existing")
-  JWT_SECRET=$(render GET "/services/$sid/env-vars?limit=100" | jq -r '.[].envVar | select(.key=="JWT_SECRET") | .value' || true)
+  # Fail (don't silently generate a new secret) if the current env vars can't be read:
+  # a new JWT_SECRET would sign everyone out.
+  current_env=$(render GET "/services/$sid/env-vars?limit=100") || die "can't read the service's env vars (see above); not touching JWT_SECRET"
+  JWT_SECRET=$(jq -r '.[].envVar | select(.key=="JWT_SECRET") | .value' <<<"$current_env")
 fi
 [[ -n "$JWT_SECRET" ]] || JWT_SECRET=$(openssl rand -hex 32)
 
@@ -135,8 +143,7 @@ fi
 DEPLOY_ID=""
 if [[ -z "$existing" ]]; then
   echo "==> Creating Render service $SERVICE_NAME ($REGION, free, builds from $GH_REPO@$BRANCH)"
-  created=$(render POST "/services" "$SERVICE_BODY") \
-    || die "if Render says it can't access the repo, install its GitHub App for FareShare (step 1 in the header)"
+  created=$(render POST "/services" "$SERVICE_BODY")
   SERVICE_ID=$(jq -r '.service.id' <<<"$created")
   DEPLOY_ID=$(jq -r '.deployId // empty' <<<"$created")
   API_URL=$(jq -r '.service.serviceDetails.url // empty' <<<"$created")
