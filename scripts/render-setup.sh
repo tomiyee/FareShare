@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # One-time (re-runnable) setup of the backend on Render, via the Render API.
 #
-# Creates the `fareshare-api` web service if it doesn't exist, otherwise
-# updates it in place. Sets its environment variables, stores the deploy
-# credentials in backend/.deploy.env and in the GitHub `production`
-# environment, then waits for the deploy and smoke-tests it.
+# Creates the `fareshare-api` web service if it doesn't exist, otherwise updates it
+# in place. Render builds backend/Dockerfile from the private GitHub repo (via
+# Render's GitHub App). Sets the service's environment variables, stores the deploy
+# credentials in backend/.deploy.env and in the GitHub `production` environment,
+# then waits for the first deploy and smoke-tests it.
 #
 # Before running:
-#   1. Merge the backend into `main` (Render builds from GitHub `main`).
-#   2. Create a Render API key: dashboard → Account Settings → API Keys, and put it in
+#   1. In Render, connect GitHub (Account Settings → Git → GitHub) and install the
+#      Render app with "Only select repositories" → FareShare.
+#   2. Create a Render API key (Account Settings → API Keys) and put it in
 #      backend/.deploy.env (gitignored) as:   RENDER_API_KEY=rnd_...
 #   3. backend/.env.neon must contain the Neon DATABASE_URL (sslmode=verify-full).
+#   4. origin/main must contain the backend (checked).
 #
 #   scripts/render-setup.sh              create/update the service and deploy
 #   scripts/render-setup.sh --dry-run    show what would be sent (secrets masked)
@@ -25,8 +28,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEPLOY_ENV="$ROOT/backend/.deploy.env"
 NEON_ENV="$ROOT/backend/.env.neon"
 SERVICE_NAME="fareshare-api"
-REPO_URL="https://github.com/tomiyee/FareShare"
 GH_REPO="tomiyee/FareShare"
+REPO_URL="https://github.com/$GH_REPO"
 BRANCH="main"
 REGION="${RENDER_REGION:-virginia}"
 API="https://api.render.com/v1"
@@ -79,9 +82,10 @@ render() {  # render METHOD PATH [JSON_BODY]  → response body; dies with Rende
 
 echo "==> Checking prerequisites"
 git -C "$ROOT" fetch -q origin "$BRANCH"
+COMMIT=$(git -C "$ROOT" rev-parse "origin/$BRANCH")
 git -C "$ROOT" cat-file -e "origin/$BRANCH:backend/Dockerfile" 2>/dev/null \
-  || die "origin/$BRANCH has no backend/Dockerfile yet; merge the backend PR first"
-echo "    origin/$BRANCH contains the backend"
+  || die "origin/$BRANCH has no backend/Dockerfile yet; merge the backend first"
+echo "    origin/$BRANCH (${COMMIT:0:12}) contains the backend"
 
 OWNER_ID="${RENDER_OWNER_ID:-}"
 if [[ -z "$OWNER_ID" ]]; then
@@ -107,12 +111,15 @@ ENV_VARS=$(jq -n --arg db "$DATABASE_URL" --arg jwt "$JWT_SECRET" --arg g "$GOOG
   {key: "DATABASE_URL", value: $db},
   {key: "JWT_SECRET", value: $jwt},
   {key: "GOOGLE_CLIENT_IDS", value: $g},
+  {key: "RESTRICT_ACCESS", value: "true"},
   {key: "RUST_LOG", value: "info,tower_http=info"}
 ]')
+# autoDeploy "no" on create: CI triggers each deploy after tests pass, so a merge
+# builds once, not twice. Later runs never change it.
 SERVICE_BODY=$(jq -n --arg owner "$OWNER_ID" --arg name "$SERVICE_NAME" --arg repo "$REPO_URL" \
   --arg branch "$BRANCH" --arg region "$REGION" --argjson env "$ENV_VARS" '{
   type: "web_service", name: $name, ownerId: $owner, repo: $repo, branch: $branch,
-  rootDir: "backend", envVars: $env,
+  autoDeploy: "no", rootDir: "backend", envVars: $env,
   serviceDetails: {
     runtime: "docker", plan: "free", region: $region, healthCheckPath: "/health",
     envSpecificDetails: { dockerfilePath: "./Dockerfile", dockerContext: "." }
@@ -121,20 +128,23 @@ SERVICE_BODY=$(jq -n --arg owner "$OWNER_ID" --arg name "$SERVICE_NAME" --arg re
 
 if [[ $DRY_RUN == 1 ]]; then
   echo "==> Dry run. Would $([[ -n "$existing" ]] && echo "update service $(jq -r .id <<<"$existing")" || echo "create service") with:"
-  jq '.envVars |= map(if .key == "RUST_LOG" or .value == "" then . else .value = "****" end)' <<<"$SERVICE_BODY"
+  jq '.envVars |= map(if .key == "RUST_LOG" or .key == "RESTRICT_ACCESS" or .value == "" then . else .value = "****" end)' <<<"$SERVICE_BODY"
   exit 0
 fi
 
 DEPLOY_ID=""
 if [[ -z "$existing" ]]; then
-  echo "==> Creating Render service $SERVICE_NAME ($REGION, free)"
-  created=$(render POST "/services" "$SERVICE_BODY")
+  echo "==> Creating Render service $SERVICE_NAME ($REGION, free, builds from $GH_REPO@$BRANCH)"
+  created=$(render POST "/services" "$SERVICE_BODY") \
+    || die "if Render says it can't access the repo, install its GitHub App for FareShare (step 1 in the header)"
   SERVICE_ID=$(jq -r '.service.id' <<<"$created")
   DEPLOY_ID=$(jq -r '.deployId // empty' <<<"$created")
   API_URL=$(jq -r '.service.serviceDetails.url // empty' <<<"$created")
 else
   SERVICE_ID=$(jq -r .id <<<"$existing")
   API_URL=$(jq -r '.serviceDetails.url // empty' <<<"$existing")
+  [[ "$(jq -r '.serviceDetails.runtime // empty' <<<"$existing")" == "docker" ]] \
+    || die "service $SERVICE_ID isn't a Docker build-from-Git service; delete it in the Render dashboard and re-run"
   echo "==> Updating existing service $SERVICE_ID"
   render PATCH "/services/$SERVICE_ID" "$(jq '{branch, rootDir, serviceDetails: {healthCheckPath: .serviceDetails.healthCheckPath, envSpecificDetails: .serviceDetails.envSpecificDetails}}' <<<"$SERVICE_BODY")" >/dev/null
   render PUT "/services/$SERVICE_ID/env-vars" "$ENV_VARS" >/dev/null
@@ -153,11 +163,10 @@ echo "==> Storing secrets in GitHub environment 'production' ($GH_REPO)"
 gh api -X PUT "repos/$GH_REPO/environments/production" --silent
 printf '%s' "$RENDER_API_KEY" | gh secret set RENDER_API_KEY --env production --repo "$GH_REPO"
 printf '%s' "$SERVICE_ID" | gh secret set RENDER_SERVICE_ID --env production --repo "$GH_REPO"
-gh variable set API_URL --env production --repo "$GH_REPO" --body "$API_URL"
+gh variable set API_URL --repo "$GH_REPO" --body "$API_URL"   # repo-level: the workflow's job `if` reads it
 
 echo "==> Deploying"
 export RENDER_API_KEY RENDER_SERVICE_ID="$SERVICE_ID" API_URL
-COMMIT=$(git -C "$ROOT" rev-parse "origin/$BRANCH")
 if [[ -n "$DEPLOY_ID" ]]; then
   DEPLOY_ID="$DEPLOY_ID" DEPLOY_COMMIT="$COMMIT" "$ROOT/scripts/deploy.sh" --skip-checks
 else
@@ -167,5 +176,7 @@ fi
 cat <<MSG
 
 Done. $SERVICE_NAME is live at $API_URL  (Swagger UI: $API_URL/swagger)
-From now on, merging backend changes to main deploys automatically via GitHub Actions.
+Access is restricted to the allowed_emails table. Add yourself with:
+  scripts/access.sh add you@gmail.com
+From now on, merging backend changes to main runs the tests and then deploys via GitHub Actions.
 MSG

@@ -11,6 +11,9 @@ async fn main() {
         .init();
 
     let config = Config::from_env().unwrap_or_else(|e| panic!("invalid config: {e}"));
+    if config.restrict_access {
+        tracing::info!("RESTRICT_ACCESS is on: only accounts in allowed_emails can sign in");
+    }
     if config.dev_auth {
         tracing::warn!("DEV_AUTH is enabled: /v1/auth/dev allows login without Google");
     }

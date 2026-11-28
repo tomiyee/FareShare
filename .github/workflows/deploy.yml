@@ -9,6 +9,9 @@ concurrency:
   group: deploy-backend
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Tests
@@ -39,10 +42,13 @@ jobs:
   deploy:
     name: Deploy to Render
     needs: test
+    # Skipped until scripts/render-setup.sh has created the service and set API_URL.
+    if: vars.API_URL != ''
     runs-on: ubuntu-latest
     environment: production
     steps:
       - uses: actions/checkout@v4
+      # Render builds this commit from the repo (Docker layer cache reused), then we smoke-test it.
       - run: scripts/deploy.sh --skip-checks
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
