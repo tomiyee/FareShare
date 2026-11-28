@@ -63,8 +63,8 @@ impl Modify for BearerAuth {
 #[openapi(
     info(title = "FareShare API", version = "1.0.0"),
     paths(
-        auth_routes::google_login, auth_routes::dev_login, auth_routes::me,
-        groups::list_groups, groups::create_group, groups::get_group,
+        auth_routes::google_login, auth_routes::dev_login, auth_routes::me, auth_routes::delete_me,
+        groups::list_groups, groups::create_group, groups::get_group, groups::delete_group,
         groups::add_member, groups::remove_member, groups::set_role,
         expenses::list_expenses, expenses::create_expense, expenses::get_expense,
         expenses::update_expense, expenses::delete_expense,
@@ -78,12 +78,15 @@ pub fn app(state: AppState) -> Router {
     let v1 = Router::new()
         .route("/auth/google", post(auth_routes::google_login))
         .route("/auth/dev", post(auth_routes::dev_login))
-        .route("/me", get(auth_routes::me))
+        .route("/me", get(auth_routes::me).delete(auth_routes::delete_me))
         .route(
             "/groups",
             get(groups::list_groups).post(groups::create_group),
         )
-        .route("/groups/{group_id}", get(groups::get_group))
+        .route(
+            "/groups/{group_id}",
+            get(groups::get_group).delete(groups::delete_group),
+        )
         .route("/groups/{group_id}/members", post(groups::add_member))
         .route(
             "/groups/{group_id}/members/{user_id}",

@@ -55,6 +55,7 @@ Manage the list with `scripts/access.sh list | add <email> | add @<domain> | rem
 | POST | `/v1/auth/dev` | Local development only (`DEV_AUTH=true`; otherwise 404). Takes `{ email, name }` and returns `{ token, user }`. |
 | POST | `/v1/auth/google` | Takes `{ id_token }`, verifies it with Google, creates or updates the user by `google_sub`, and returns `{ token, user }` |
 | GET | `/v1/me` | Returns the current user |
+| DELETE | `/v1/me` | Deletes the caller's account. Returns 409 `in_groups` while they still belong to any group. If expenses in groups they've left still reference them, the account is anonymized ("Deleted user") instead of removed, to keep that history. Either way their sessions stop working; signing in again creates a new account. |
 
 ### Groups
 | Method | Path | Description |
@@ -62,6 +63,7 @@ Manage the list with `scripts/access.sh list | add <email> | add @<domain> | rem
 | GET | `/v1/groups` | Groups the caller belongs to |
 | POST | `/v1/groups` | Takes `{ name }`. The creator becomes the first member and an **admin**. |
 | GET | `/v1/groups/{group_id}` | Group details plus its members, each with a `role` |
+| DELETE | `/v1/groups/{group_id}` | **Admins only.** Deletes the group with all its expenses, splits and memberships. Can't be undone. |
 | POST | `/v1/groups/{group_id}/members` | Takes `{ email }` of a user who has already signed in, and adds them. Returns 422 `user_not_found` otherwise. Any member can add people. |
 | DELETE | `/v1/groups/{group_id}/members/{user_id}` | Anyone can remove themselves (leave the group). Only admins can remove others; anyone else gets 403. Returns 409 `outstanding_balance` if the member's balance isn't zero, or 409 `last_admin` if the only admin tries to leave while other members remain. |
 | PATCH | `/v1/groups/{group_id}/members/{user_id}` | Admins only. Takes `{ role: "admin" \| "member" }`. Returns 409 `last_admin` if this would demote the group's only admin. |

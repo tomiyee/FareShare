@@ -102,3 +102,57 @@ pub async fn me(State(state): State<AppState>, AuthUser(uid): AuthUser) -> AppRe
             .ok_or(AppError::Unauthorized)?;
     Ok(Json(user))
 }
+
+/// Delete the caller's account. 409 `in_groups` while they still belong to any
+/// group (leave or delete those first). If old expenses in groups they left still
+/// reference them, the account is anonymized instead of removed, so that history
+/// stays consistent. Signing in with Google again creates a fresh account.
+#[utoipa::path(delete, path = "/v1/me", tag = "auth", security(("bearer" = [])),
+    responses((status = 204), (status = 401, body = crate::error::ErrorBody),
+        (status = 409, body = crate::error::ErrorBody)))]
+pub async fn delete_me(
+    State(state): State<AppState>,
+    AuthUser(uid): AuthUser,
+) -> AppResult<axum::http::StatusCode> {
+    let mut tx = state.db.begin().await?;
+    sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+        .bind(uid)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AppError::Unauthorized)?;
+    let in_groups: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM group_members WHERE user_id = $1)")
+            .bind(uid)
+            .fetch_one(&mut *tx)
+            .await?;
+    if in_groups {
+        return Err(AppError::Conflict(
+            "in_groups",
+            "leave or delete all your groups first".into(),
+        ));
+    }
+    let referenced: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM groups WHERE created_by = $1)
+             OR EXISTS (SELECT 1 FROM expenses WHERE payer_id = $1 OR created_by = $1)
+             OR EXISTS (SELECT 1 FROM splits WHERE debtor_id = $1)",
+    )
+    .bind(uid)
+    .fetch_one(&mut *tx)
+    .await?;
+    if referenced {
+        sqlx::query(
+            "UPDATE users SET google_sub = 'deleted:' || id, email = 'deleted+' || id || '@invalid',
+                 name = 'Deleted user', avatar_url = NULL WHERE id = $1",
+        )
+        .bind(uid)
+        .execute(&mut *tx)
+        .await?;
+    } else {
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(uid)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
