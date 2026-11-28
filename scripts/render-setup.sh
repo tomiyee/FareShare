@@ -8,11 +8,12 @@
 # environment, then waits for the deploy and smoke-tests it.
 #
 # Before running:
-#   1. The Deploy Backend workflow must have pushed an image for origin/main, and the
-#      GHCR package must be public (the script checks both).
+#   1. The Deploy Backend workflow must have pushed an image for origin/main (checked).
 #   2. Create a Render API key: dashboard → Account Settings → API Keys, and put it in
 #      backend/.deploy.env (gitignored) as:   RENDER_API_KEY=rnd_...
 #   3. backend/.env.neon must contain the Neon DATABASE_URL (sslmode=verify-full).
+#   4. Private image? Add GHCR_TOKEN=ghp_... (classic token, read:packages only) to
+#      backend/.deploy.env; the script registers it with Render as a registry credential.
 #
 #   scripts/render-setup.sh              create/update the service and deploy
 #   scripts/render-setup.sh --dry-run    show what would be sent (secrets masked)
@@ -29,6 +30,10 @@ NEON_ENV="$ROOT/backend/.env.neon"
 SERVICE_NAME="fareshare-api"
 GH_REPO="tomiyee/FareShare"
 IMAGE_REPO="ghcr.io/tomiyee/fareshare-api"
+GHCR_USER="tomiyee"
+CRED_NAME="ghcr-fareshare"
+# shellcheck source=lib/ghcr.sh
+. "$ROOT/scripts/lib/ghcr.sh"
 REGION="${RENDER_REGION:-virginia}"
 API="https://api.render.com/v1"
 
@@ -60,6 +65,8 @@ DATABASE_URL="$(getenv DATABASE_URL "$NEON_ENV")"
 [[ -n "$DATABASE_URL" ]] || die "DATABASE_URL missing from backend/.env.neon"
 [[ "$DATABASE_URL" == *sslmode=verify-full* ]] || die "DATABASE_URL in .env.neon should use sslmode=verify-full"
 GOOGLE_CLIENT_IDS="${GOOGLE_CLIENT_IDS:-$(getenv GOOGLE_CLIENT_IDS "$DEPLOY_ENV")}"
+# Optional: a classic GitHub token with only read:packages, for a private image.
+GHCR_TOKEN="${GHCR_TOKEN:-$(getenv GHCR_TOKEN "$DEPLOY_ENV")}"
 
 AUTH=(-H "Authorization: Bearer $RENDER_API_KEY" -H "Accept: application/json")
 render() {  # render METHOD PATH [JSON_BODY]  → response body; dies with Render's message on error
@@ -82,16 +89,13 @@ echo "==> Checking prerequisites"
 git -C "$ROOT" fetch -q origin main
 COMMIT=$(git -C "$ROOT" rev-parse origin/main)
 IMAGE="$IMAGE_REPO:$COMMIT"
-image_public() {
-  local ref=${1#ghcr.io/} repo tag token
-  repo=${ref%:*}; tag=${ref##*:}
-  token=$(curl -sf "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token) || return 1
-  curl -sf -o /dev/null -H "Authorization: Bearer $token" \
-    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json" \
-    "https://ghcr.io/v2/$repo/manifests/$tag"
-}
-image_public "$IMAGE" || die "$IMAGE is not pullable. Either the Deploy Backend workflow hasn't pushed it yet, or the package is private: make it public at https://github.com/users/tomiyee/packages/container/fareshare-api/settings (Danger Zone → Change visibility)"
-echo "    image $IMAGE is public"
+if image_exists "$IMAGE"; then
+  echo "    image $IMAGE found$([[ -n "$GHCR_TOKEN" ]] && echo " (private, via GHCR_TOKEN)" || echo " (public)")"
+elif [[ -z "$GHCR_TOKEN" ]]; then
+  die "$IMAGE not found anonymously. If the package is private, add GHCR_TOKEN (classic token, read:packages only) to backend/.deploy.env"
+else
+  die "$IMAGE not found with GHCR_TOKEN. Has CI pushed it yet, and does the token have read:packages?"
+fi
 
 OWNER_ID="${RENDER_OWNER_ID:-}"
 if [[ -z "$OWNER_ID" ]]; then
@@ -102,6 +106,22 @@ if [[ -z "$OWNER_ID" ]]; then
   OWNER_ID=$(jq -r '.[0].owner.id' <<<"$owners")
 fi
 echo "    workspace $OWNER_ID"
+
+REGISTRY_CRED_ID=""
+if [[ -n "$GHCR_TOKEN" && $DRY_RUN == 0 ]]; then
+  echo "==> Registry credential $CRED_NAME (lets Render pull the private image)"
+  cred_body=$(jq -n --arg name "$CRED_NAME" --arg user "$GHCR_USER" --arg tok "$GHCR_TOKEN" --arg owner "$OWNER_ID" \
+    '{registry: "GITHUB", name: $name, username: $user, authToken: $tok, ownerId: $owner}')
+  REGISTRY_CRED_ID=$(render GET "/registrycredentials?ownerId=$OWNER_ID&limit=100" \
+    | jq -r --arg n "$CRED_NAME" '[.[] | (.registryCredential // .) | select(.name == $n)][0].id // empty')
+  if [[ -n "$REGISTRY_CRED_ID" ]]; then
+    render PATCH "/registrycredentials/$REGISTRY_CRED_ID" "$(jq 'del(.ownerId)' <<<"$cred_body")" >/dev/null
+    echo "    updated $REGISTRY_CRED_ID"
+  else
+    REGISTRY_CRED_ID=$(render POST "/registrycredentials" "$cred_body" | jq -r '(.registryCredential // .).id')
+    echo "    created $REGISTRY_CRED_ID"
+  fi
+fi
 
 existing=$(render GET "/services?name=$SERVICE_NAME&ownerId=$OWNER_ID&limit=20" | jq -c --arg n "$SERVICE_NAME" '[.[].service | select(.name == $n)][0] // empty')
 
@@ -121,9 +141,9 @@ ENV_VARS=$(jq -n --arg db "$DATABASE_URL" --arg jwt "$JWT_SECRET" --arg g "$GOOG
   {key: "RUST_LOG", value: "info,tower_http=info"}
 ]')
 SERVICE_BODY=$(jq -n --arg owner "$OWNER_ID" --arg name "$SERVICE_NAME" --arg image "$IMAGE" \
-  --arg region "$REGION" --argjson env "$ENV_VARS" '{
+  --arg region "$REGION" --arg cred "$REGISTRY_CRED_ID" --argjson env "$ENV_VARS" '{
   type: "web_service", name: $name, ownerId: $owner,
-  image: { ownerId: $owner, imagePath: $image },
+  image: ({ ownerId: $owner, imagePath: $image } + (if $cred != "" then {registryCredentialId: $cred} else {} end)),
   envVars: $env,
   serviceDetails: { runtime: "image", plan: "free", region: $region, healthCheckPath: "/health" }
 }')
@@ -147,7 +167,7 @@ else
   [[ "$(jq -r '.serviceDetails.runtime // empty' <<<"$existing")" == "image" ]] \
     || die "service $SERVICE_ID builds from Git, not from an image; delete it in the Render dashboard and re-run"
   echo "==> Updating existing service $SERVICE_ID"
-  render PATCH "/services/$SERVICE_ID" "$(jq '{serviceDetails: {healthCheckPath: .serviceDetails.healthCheckPath}}' <<<"$SERVICE_BODY")" >/dev/null
+  render PATCH "/services/$SERVICE_ID" "$(jq '{image, serviceDetails: {healthCheckPath: .serviceDetails.healthCheckPath}}' <<<"$SERVICE_BODY")" >/dev/null
   render PUT "/services/$SERVICE_ID/env-vars" "$ENV_VARS" >/dev/null
   echo "    settings and env vars updated"
 fi

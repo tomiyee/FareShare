@@ -66,6 +66,13 @@ jobs:
             ${{ env.IMAGE }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          provenance: false   # one manifest per image, so version cleanup stays simple
+      # Private packages count against GitHub's storage quota: keep only recent images.
+      - uses: actions/delete-package-versions@v5
+        with:
+          package-name: fareshare-api
+          package-type: container
+          min-versions-to-keep: 5
 
   deploy:
     name: Deploy to Render
@@ -74,6 +81,9 @@ jobs:
     if: vars.API_URL != ''
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: read
+      packages: read   # lets deploy.sh check that the (private) image exists
     steps:
       - uses: actions/checkout@v4
       - run: scripts/deploy.sh --skip-checks
@@ -82,3 +92,5 @@ jobs:
           RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
           API_URL: ${{ vars.API_URL }}
           DEPLOY_IMAGE: ${{ env.IMAGE }}:${{ github.sha }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}

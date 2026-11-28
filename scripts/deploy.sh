@@ -16,10 +16,13 @@
 #   DEPLOY_IMAGE    full image reference, overriding DEPLOY_COMMIT
 #   DEPLOY_ID       follow an already-started Render deploy instead of triggering one
 #   DEPLOY_TIMEOUT  seconds to wait (default 900)
+#   GHCR_TOKEN      token with read:packages, to check a private image (CI passes GITHUB_TOKEN)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE_REPO="ghcr.io/tomiyee/fareshare-api"
+# shellcheck source=lib/ghcr.sh
+. "$ROOT/scripts/lib/ghcr.sh"
 SKIP_CHECKS=0
 [[ "${1:-}" == "--skip-checks" ]] && SKIP_CHECKS=1
 
@@ -38,15 +41,6 @@ TIMEOUT="${DEPLOY_TIMEOUT:-900}"
 API="https://api.render.com/v1/services/$RENDER_SERVICE_ID"
 AUTH=(-H "Authorization: Bearer $RENDER_API_KEY" -H "Accept: application/json")
 
-# True if an image tag is publicly pullable from GHCR (Render pulls anonymously).
-image_public() {
-  local ref=${1#ghcr.io/} repo tag token
-  repo=${ref%:*}; tag=${ref##*:}
-  token=$(curl -sf "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token) || return 1
-  curl -sf -o /dev/null -H "Authorization: Bearer $token" \
-    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json" \
-    "https://ghcr.io/v2/$repo/manifests/$tag"
-}
 
 if [[ $SKIP_CHECKS == 0 ]]; then
   echo "==> Running checks"
@@ -57,7 +51,7 @@ if [[ -n "${DEPLOY_ID:-}" ]]; then
   echo "==> Following existing deploy $DEPLOY_ID"
 else
   echo "==> Checking image $IMAGE"
-  image_public "$IMAGE" || die "$IMAGE is not pullable. Either CI hasn't built it yet (check the Deploy Backend run for that commit), or the package is private: make it public at https://github.com/users/tomiyee/packages/container/fareshare-api/settings"
+  image_exists "$IMAGE" || die "$IMAGE not found. Has CI built that commit (check its Deploy Backend run)? If the package is private, set GHCR_TOKEN (read:packages)."
   echo "==> Triggering Render deploy"
   DEPLOY_ID=$(jq -n --arg img "$IMAGE" '{imageUrl: $img}' \
     | curl -sfS -X POST "${AUTH[@]}" -H "Content-Type: application/json" --data-binary @- "$API/deploys" | jq -r .id)
