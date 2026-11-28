@@ -62,19 +62,18 @@ Watch out for `neon init` and `neon deploy`: they write the Neon `DATABASE_URL` 
 ### Step 4: Merge into `main` and let CI push the image
 Merging runs **Deploy Backend**, which runs the tests, then builds the image and pushes it to `ghcr.io/tomiyee/fareshare-api:<sha>`. The deploy job is **skipped** until step 7 has set things up.
 
-### Step 5: Give Render read access to the private image
-The repo and the image are private, so Render needs a token to pull the image.
-1. In GitHub, go to **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic)**.
-2. Select only the **`read:packages`** scope. GHCR doesn't accept fine-grained tokens.
-3. Pick an expiry. When the token expires, deploys fail until you replace it (see Troubleshooting).
-4. Put it in `backend/.deploy.env` as `GHCR_TOKEN=ghp_...`.
+### Step 5: Make the image public (once)
+The **repo can stay private**: GitHub sets a package's visibility separately from its repo's. Render pulls the image without logging in, so the **image package** must be public. It contains only the compiled server; all secrets (`DATABASE_URL`, `JWT_SECRET` and so on) are given to the service when it runs, never built into the image.
 
-The setup script registers it with Render as a registry credential called `ghcr-fareshare`. CI doesn't need this token; it uses its built-in `GITHUB_TOKEN`.
+After the first image push, open https://github.com/users/tomiyee/packages/container/fareshare-api/settings, go to **Danger Zone → Change visibility**, and choose **Public**.
 
-Alternatively, make the package public at https://github.com/users/tomiyee/packages/container/fareshare-api/settings and leave `GHCR_TOKEN` empty.
+<details><summary>Alternative: keep the image private too</summary>
+
+Create a classic GitHub token with only `read:packages`, put it in `backend/.deploy.env` as `GHCR_TOKEN=...`, and re-run the setup script. The script registers the token with Render as a registry credential. Deploys then fail whenever the token expires, and private packages count against GitHub's storage and transfer quotas.
+</details>
 
 ### Step 6: Get a Render API key (the only Render dashboard step)
-1. Sign up at https://render.com. Render pulls the image using the token from step 5, so it doesn't need access to your GitHub account.
+1. Sign up at https://render.com. Render pulls the public image, so it doesn't need access to your GitHub account.
 2. Go to **Account Settings → API Keys → Create API Key**.
 3. Put the key in `backend/.deploy.env`, which is gitignored:
    ```sh
@@ -87,7 +86,7 @@ scripts/render-setup.sh --dry-run   # optional: show the service it would create
 scripts/render-setup.sh
 ```
 The script first checks that the image for `origin/main` exists, logging in with `GHCR_TOKEN` if it's set. It then uses the Render API to:
-0. **Create or update the registry credential** from `GHCR_TOKEN`, if set, so Render can pull the private image.
+0. **Only if `GHCR_TOKEN` is set:** create or update a registry credential so Render can pull a private image.
 1. **Create the `fareshare-api` web service:** free plan, **image-backed** (runs `ghcr.io/tomiyee/fareshare-api:<sha>`), region `virginia` (next to Neon's us-east-1), health check `/health`. If the service already exists, it updates it in place.
 2. **Set the service's environment variables:**
    - `DATABASE_URL`, read from `backend/.env.neon`
@@ -131,7 +130,7 @@ Changes take effect immediately, with no redeploy. Removing an entry (`scripts/a
 ### Automatically, on merge (normal path)
 Merging a PR into `main` that changes `backend/**` runs `.github/workflows/deploy.yml`:
 1. **Tests:** fmt, clippy and the tests.
-2. **Build and push image:** pushes `ghcr.io/tomiyee/fareshare-api:<sha>` and `:latest`. Docker layers are cached, so code-only changes rebuild in about a minute. It then deletes all but the newest 5 image versions, to stay within the private-package storage quota. That means you can roll back at most 4 versions.
+2. **Build and push image:** pushes `ghcr.io/tomiyee/fareshare-api:<sha>` and `:latest`. Docker layers are cached, so code-only changes rebuild in about a minute. It then deletes all but the newest 20 image versions, which are what rollbacks can use.
 3. **Deploy to Render:** `scripts/deploy.sh --skip-checks` with that image.
 
 To see the result, open GitHub → **Actions** → the run. A red run means production was left unchanged or (if the smoke test failed) needs attention; see Troubleshooting.
@@ -168,8 +167,8 @@ Run `scripts/render-setup.sh --rotate-jwt`. All existing sessions become invalid
 | Symptom | Likely cause / fix |
 |---|---|
 | CI image build fails while compiling `utoipa-swagger-ui` | The Swagger UI download failed. Re-run the job. |
-| "... not found" | CI hasn't pushed that commit's image yet (check the run), the image was pruned (only the newest 5 are kept), or `GHCR_TOKEN` is missing or lacks `read:packages`. |
-| Render deploy fails pulling the image (`unauthorized`) | `GHCR_TOKEN` expired or was revoked. Create a new one (step 5), put it in `.deploy.env`, and re-run `scripts/render-setup.sh`. |
+| "... not found" | CI hasn't pushed that commit's image yet (check the run), the image was pruned (only the newest 20 are kept), or the package isn't public yet (step 5). |
+| Render deploy fails pulling the image (`unauthorized`) | The package isn't public (step 5). If you use the private-image alternative instead, the token expired: replace it and re-run `scripts/render-setup.sh`. |
 | Deploy job shows as **skipped** | `API_URL` isn't set yet; run `scripts/render-setup.sh`. |
 | `render-setup.sh`: "builds from Git, not from an image" | An older Git-based service exists. Delete it in the dashboard and re-run. |
 | Logs show `invalid config: JWT_SECRET ...` | The variable is missing or shorter than 32 characters. |
@@ -191,5 +190,5 @@ Run `scripts/render-setup.sh --rotate-jwt`. All existing sessions become invalid
 ## Free-tier caveats
 - **Cold starts:** Render sleeps after about 15 minutes without traffic, so the next request takes 30–60 s. Neon also suspends when idle and adds about a second on wake-up.
 - **Render build minutes:** none are used, because images are built in GitHub Actions.
-- **GitHub Free limits for a private repo** (check current numbers): about 2,000 Actions minutes a month (a build plus tests is about 5 minutes), about 500 MB of package storage (CI keeps only 5 images of roughly 40 MB each), and about 1 GB a month of package downloads (each Render deploy downloads roughly 40 MB).
+- **GitHub Actions minutes:** a private repo gets about 2,000 a month on the free plan (check current numbers). A build plus tests is about 5 minutes. Public packages have no storage or transfer limits.
 - **Limits change.** Check Render's and Neon's current free-tier terms before relying on them.

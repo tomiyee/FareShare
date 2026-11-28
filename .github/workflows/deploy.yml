@@ -67,12 +67,12 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: false   # one manifest per image, so version cleanup stays simple
-      # Private packages count against GitHub's storage quota: keep only recent images.
+      # Keep recent images for rollbacks; prune the rest.
       - uses: actions/delete-package-versions@v5
         with:
           package-name: fareshare-api
           package-type: container
-          min-versions-to-keep: 5
+          min-versions-to-keep: 20
 
   deploy:
     name: Deploy to Render
