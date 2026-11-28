@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # One-time (re-runnable) setup of the backend on Render, via the Render API.
 #
-# Creates the `fareshare-api` web service if it doesn't exist, otherwise
-# updates it in place. The service runs prebuilt images from
-# ghcr.io/tomiyee/fareshare-api (built by GitHub Actions), so Render never builds. Sets its environment variables, stores the deploy
-# credentials in backend/.deploy.env and in the GitHub `production`
-# environment, then waits for the deploy and smoke-tests it.
+# Creates the `fareshare-api` web service if it doesn't exist, otherwise updates it
+# in place. Render builds backend/Dockerfile from the private GitHub repo (via
+# Render's GitHub App). Sets the service's environment variables, stores the deploy
+# credentials in backend/.deploy.env and in the GitHub `production` environment,
+# then waits for the first deploy and smoke-tests it.
 #
 # Before running:
-#   1. The Deploy Backend workflow must have pushed an image for origin/main (checked).
-#   2. Create a Render API key: dashboard → Account Settings → API Keys, and put it in
+#   1. In Render, connect GitHub (Account Settings → Git → GitHub) and install the
+#      Render app with "Only select repositories" → FareShare.
+#   2. Create a Render API key (Account Settings → API Keys) and put it in
 #      backend/.deploy.env (gitignored) as:   RENDER_API_KEY=rnd_...
 #   3. backend/.env.neon must contain the Neon DATABASE_URL (sslmode=verify-full).
-#   4. Private image? Add GHCR_TOKEN=ghp_... (classic token, read:packages only) to
-#      backend/.deploy.env; the script registers it with Render as a registry credential.
+#   4. origin/main must contain the backend (checked).
 #
 #   scripts/render-setup.sh              create/update the service and deploy
 #   scripts/render-setup.sh --dry-run    show what would be sent (secrets masked)
@@ -29,11 +29,8 @@ DEPLOY_ENV="$ROOT/backend/.deploy.env"
 NEON_ENV="$ROOT/backend/.env.neon"
 SERVICE_NAME="fareshare-api"
 GH_REPO="tomiyee/FareShare"
-IMAGE_REPO="ghcr.io/tomiyee/fareshare-api"
-GHCR_USER="tomiyee"
-CRED_NAME="ghcr-fareshare"
-# shellcheck source=lib/ghcr.sh
-. "$ROOT/scripts/lib/ghcr.sh"
+REPO_URL="https://github.com/$GH_REPO"
+BRANCH="main"
 REGION="${RENDER_REGION:-virginia}"
 API="https://api.render.com/v1"
 
@@ -65,8 +62,6 @@ DATABASE_URL="$(getenv DATABASE_URL "$NEON_ENV")"
 [[ -n "$DATABASE_URL" ]] || die "DATABASE_URL missing from backend/.env.neon"
 [[ "$DATABASE_URL" == *sslmode=verify-full* ]] || die "DATABASE_URL in .env.neon should use sslmode=verify-full"
 GOOGLE_CLIENT_IDS="${GOOGLE_CLIENT_IDS:-$(getenv GOOGLE_CLIENT_IDS "$DEPLOY_ENV")}"
-# Optional: a classic GitHub token with only read:packages, for a private image.
-GHCR_TOKEN="${GHCR_TOKEN:-$(getenv GHCR_TOKEN "$DEPLOY_ENV")}"
 
 AUTH=(-H "Authorization: Bearer $RENDER_API_KEY" -H "Accept: application/json")
 render() {  # render METHOD PATH [JSON_BODY]  → response body; dies with Render's message on error
@@ -86,16 +81,11 @@ render() {  # render METHOD PATH [JSON_BODY]  → response body; dies with Rende
 }
 
 echo "==> Checking prerequisites"
-git -C "$ROOT" fetch -q origin main
-COMMIT=$(git -C "$ROOT" rev-parse origin/main)
-IMAGE="$IMAGE_REPO:$COMMIT"
-if image_exists "$IMAGE"; then
-  echo "    image $IMAGE found$([[ -n "$GHCR_TOKEN" ]] && echo " (private, via GHCR_TOKEN)" || echo " (public)")"
-elif [[ -z "$GHCR_TOKEN" ]]; then
-  die "$IMAGE not found anonymously. If the package is private, add GHCR_TOKEN (classic token, read:packages only) to backend/.deploy.env"
-else
-  die "$IMAGE not found with GHCR_TOKEN. Has CI pushed it yet, and does the token have read:packages?"
-fi
+git -C "$ROOT" fetch -q origin "$BRANCH"
+COMMIT=$(git -C "$ROOT" rev-parse "origin/$BRANCH")
+git -C "$ROOT" cat-file -e "origin/$BRANCH:backend/Dockerfile" 2>/dev/null \
+  || die "origin/$BRANCH has no backend/Dockerfile yet; merge the backend first"
+echo "    origin/$BRANCH (${COMMIT:0:12}) contains the backend"
 
 OWNER_ID="${RENDER_OWNER_ID:-}"
 if [[ -z "$OWNER_ID" ]]; then
@@ -106,22 +96,6 @@ if [[ -z "$OWNER_ID" ]]; then
   OWNER_ID=$(jq -r '.[0].owner.id' <<<"$owners")
 fi
 echo "    workspace $OWNER_ID"
-
-REGISTRY_CRED_ID=""
-if [[ -n "$GHCR_TOKEN" && $DRY_RUN == 0 ]]; then
-  echo "==> Registry credential $CRED_NAME (lets Render pull the private image)"
-  cred_body=$(jq -n --arg name "$CRED_NAME" --arg user "$GHCR_USER" --arg tok "$GHCR_TOKEN" --arg owner "$OWNER_ID" \
-    '{registry: "GITHUB", name: $name, username: $user, authToken: $tok, ownerId: $owner}')
-  REGISTRY_CRED_ID=$(render GET "/registrycredentials?ownerId=$OWNER_ID&limit=100" \
-    | jq -r --arg n "$CRED_NAME" '[.[] | (.registryCredential // .) | select(.name == $n)][0].id // empty')
-  if [[ -n "$REGISTRY_CRED_ID" ]]; then
-    render PATCH "/registrycredentials/$REGISTRY_CRED_ID" "$(jq 'del(.ownerId)' <<<"$cred_body")" >/dev/null
-    echo "    updated $REGISTRY_CRED_ID"
-  else
-    REGISTRY_CRED_ID=$(render POST "/registrycredentials" "$cred_body" | jq -r '(.registryCredential // .).id')
-    echo "    created $REGISTRY_CRED_ID"
-  fi
-fi
 
 existing=$(render GET "/services?name=$SERVICE_NAME&ownerId=$OWNER_ID&limit=20" | jq -c --arg n "$SERVICE_NAME" '[.[].service | select(.name == $n)][0] // empty')
 
@@ -140,12 +114,16 @@ ENV_VARS=$(jq -n --arg db "$DATABASE_URL" --arg jwt "$JWT_SECRET" --arg g "$GOOG
   {key: "RESTRICT_ACCESS", value: "true"},
   {key: "RUST_LOG", value: "info,tower_http=info"}
 ]')
-SERVICE_BODY=$(jq -n --arg owner "$OWNER_ID" --arg name "$SERVICE_NAME" --arg image "$IMAGE" \
-  --arg region "$REGION" --arg cred "$REGISTRY_CRED_ID" --argjson env "$ENV_VARS" '{
-  type: "web_service", name: $name, ownerId: $owner,
-  image: ({ ownerId: $owner, imagePath: $image } + (if $cred != "" then {registryCredentialId: $cred} else {} end)),
-  envVars: $env,
-  serviceDetails: { runtime: "image", plan: "free", region: $region, healthCheckPath: "/health" }
+# autoDeploy "no" on create: CI triggers each deploy after tests pass, so a merge
+# builds once, not twice. Later runs never change it.
+SERVICE_BODY=$(jq -n --arg owner "$OWNER_ID" --arg name "$SERVICE_NAME" --arg repo "$REPO_URL" \
+  --arg branch "$BRANCH" --arg region "$REGION" --argjson env "$ENV_VARS" '{
+  type: "web_service", name: $name, ownerId: $owner, repo: $repo, branch: $branch,
+  autoDeploy: "no", rootDir: "backend", envVars: $env,
+  serviceDetails: {
+    runtime: "docker", plan: "free", region: $region, healthCheckPath: "/health",
+    envSpecificDetails: { dockerfilePath: "./Dockerfile", dockerContext: "." }
+  }
 }')
 
 if [[ $DRY_RUN == 1 ]]; then
@@ -156,18 +134,19 @@ fi
 
 DEPLOY_ID=""
 if [[ -z "$existing" ]]; then
-  echo "==> Creating Render service $SERVICE_NAME ($REGION, free, image-backed)"
-  created=$(render POST "/services" "$SERVICE_BODY")
+  echo "==> Creating Render service $SERVICE_NAME ($REGION, free, builds from $GH_REPO@$BRANCH)"
+  created=$(render POST "/services" "$SERVICE_BODY") \
+    || die "if Render says it can't access the repo, install its GitHub App for FareShare (step 1 in the header)"
   SERVICE_ID=$(jq -r '.service.id' <<<"$created")
   DEPLOY_ID=$(jq -r '.deployId // empty' <<<"$created")
   API_URL=$(jq -r '.service.serviceDetails.url // empty' <<<"$created")
 else
   SERVICE_ID=$(jq -r .id <<<"$existing")
   API_URL=$(jq -r '.serviceDetails.url // empty' <<<"$existing")
-  [[ "$(jq -r '.serviceDetails.runtime // empty' <<<"$existing")" == "image" ]] \
-    || die "service $SERVICE_ID builds from Git, not from an image; delete it in the Render dashboard and re-run"
+  [[ "$(jq -r '.serviceDetails.runtime // empty' <<<"$existing")" == "docker" ]] \
+    || die "service $SERVICE_ID isn't a Docker build-from-Git service; delete it in the Render dashboard and re-run"
   echo "==> Updating existing service $SERVICE_ID"
-  render PATCH "/services/$SERVICE_ID" "$(jq '{image, serviceDetails: {healthCheckPath: .serviceDetails.healthCheckPath}}' <<<"$SERVICE_BODY")" >/dev/null
+  render PATCH "/services/$SERVICE_ID" "$(jq '{branch, rootDir, serviceDetails: {healthCheckPath: .serviceDetails.healthCheckPath, envSpecificDetails: .serviceDetails.envSpecificDetails}}' <<<"$SERVICE_BODY")" >/dev/null
   render PUT "/services/$SERVICE_ID/env-vars" "$ENV_VARS" >/dev/null
   echo "    settings and env vars updated"
 fi
@@ -199,5 +178,5 @@ cat <<MSG
 Done. $SERVICE_NAME is live at $API_URL  (Swagger UI: $API_URL/swagger)
 Access is restricted to the allowed_emails table. Add yourself with:
   scripts/access.sh add you@gmail.com
-From now on, merging backend changes to main builds a new image and deploys it via GitHub Actions.
+From now on, merging backend changes to main runs the tests and then deploys via GitHub Actions.
 MSG
