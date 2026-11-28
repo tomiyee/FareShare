@@ -529,3 +529,90 @@ async fn access_list(db: PgPool) {
     let open = Api::new(db.clone());
     open.user("anyone").await;
 }
+
+/// Deleting groups (admins only) and accounts (only once out of every group).
+#[sqlx::test]
+async fn deletion_flow(db: PgPool) {
+    let api = Api::new(db);
+    let (alice, bob, carol, dave) = (
+        api.user("alice").await,
+        api.user("bob").await,
+        api.user("carol").await,
+        api.user("dave").await,
+    );
+    let g = api.group(&alice, &[&bob]).await;
+    api.add_expense(
+        &g,
+        &alice,
+        expense(&alice, 1000, "Lunch", &[(&alice, 500), (&bob, 500)]),
+    )
+    .await
+    .expect(StatusCode::CREATED);
+
+    // Only admins can delete a group.
+    let path = format!("/v1/groups/{g}");
+    api.call(Method::DELETE, &path, Some(&bob), None)
+        .await
+        .expect(StatusCode::FORBIDDEN);
+    // Members can't delete their account while they're in a group.
+    api.call(Method::DELETE, "/v1/me", Some(&bob), None)
+        .await
+        .expect_error(StatusCode::CONFLICT, "in_groups");
+
+    // An admin deletes the group, with its expenses and memberships.
+    api.call(Method::DELETE, &path, Some(&alice), None)
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    api.call(Method::GET, &path, Some(&alice), None)
+        .await
+        .expect(StatusCode::NOT_FOUND);
+    let groups = api
+        .call(Method::GET, "/v1/groups", Some(&bob), None)
+        .await
+        .expect(StatusCode::OK);
+    assert_eq!(groups, json!([]));
+
+    // Now bob can delete his account; his token stops working.
+    api.call(Method::DELETE, "/v1/me", Some(&bob), None)
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    api.call(Method::GET, "/v1/me", Some(&bob), None)
+        .await
+        .expect(StatusCode::UNAUTHORIZED);
+
+    // Someone with history in a group they left is anonymized, not removed.
+    let g2 = api.group(&carol, &[&dave]).await;
+    api.add_expense(
+        &g2,
+        &dave,
+        expense(&dave, 600, "Taxi", &[(&carol, 300), (&dave, 300)]),
+    )
+    .await
+    .expect(StatusCode::CREATED);
+    api.add_expense(&g2, &carol, settlement(&carol, &dave, 300))
+        .await
+        .expect(StatusCode::CREATED);
+    api.remove(&g2, &dave, &dave)
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    api.call(Method::DELETE, "/v1/me", Some(&dave), None)
+        .await
+        .expect(StatusCode::NO_CONTENT);
+    api.call(Method::GET, "/v1/me", Some(&dave), None)
+        .await
+        .expect(StatusCode::UNAUTHORIZED);
+    let feed = api
+        .call(
+            Method::GET,
+            &format!("/v1/groups/{g2}/expenses"),
+            Some(&carol),
+            None,
+        )
+        .await
+        .expect(StatusCode::OK);
+    assert_eq!(
+        feed["items"].as_array().unwrap().len(),
+        2,
+        "history is kept"
+    );
+}

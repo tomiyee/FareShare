@@ -161,6 +161,32 @@ pub async fn remove_member(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Delete a group with all its expenses and memberships. Admins only.
+#[utoipa::path(delete, path = "/v1/groups/{group_id}", tag = "groups",
+    security(("bearer" = [])), params(("group_id" = Uuid, Path)),
+    responses((status = 204), (status = 403, body = crate::error::ErrorBody),
+        (status = 404, body = crate::error::ErrorBody)))]
+pub async fn delete_group(
+    State(state): State<AppState>,
+    AuthUser(uid): AuthUser,
+    Path(group_id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    let mut tx = state.db.begin().await?;
+    lock_group(&mut tx, group_id).await?;
+    require_admin(&mut *tx, group_id, uid).await?;
+    // Splits cascade from expenses; memberships cascade from the group.
+    sqlx::query("DELETE FROM expenses WHERE group_id = $1")
+        .bind(group_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM groups WHERE id = $1")
+        .bind(group_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Promote or demote a member. Admins only.
 #[utoipa::path(patch, path = "/v1/groups/{group_id}/members/{user_id}", tag = "groups",
     security(("bearer" = [])), params(("group_id" = Uuid, Path), ("user_id" = Uuid, Path)),

@@ -59,8 +59,17 @@ impl FromRequestParts<AppState> for AuthUser {
             &Validation::new(Algorithm::HS256),
         )
         .map_err(|_| AppError::Unauthorized)?;
+        // A session is only as good as its account: deleted accounts (removed or
+        // anonymized by DELETE /v1/me) are rejected even with an unexpired token.
+        let email: String = sqlx::query_scalar(
+            "SELECT email FROM users WHERE id = $1 AND google_sub NOT LIKE 'deleted:%'",
+        )
+        .bind(data.claims.sub)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or(AppError::Unauthorized)?;
         if state.config.restrict_access {
-            crate::access::check_user(&state.db, data.claims.sub).await?;
+            crate::access::check_email(&state.db, &email).await?;
         }
         Ok(AuthUser(data.claims.sub))
     }
