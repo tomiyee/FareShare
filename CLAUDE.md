@@ -1,4 +1,8 @@
-# FareShare
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## FareShare
 
 Expense-splitting app. See [README.md](README.md) for the overview and [docs/](docs/) for architecture, ADRs and runbooks.
 
@@ -14,6 +18,7 @@ Expense-splitting app. See [README.md](README.md) for the overview and [docs/](d
 ```sh
 cargo run                         # API on :3000, Swagger at /swagger; migrations run on startup
 cargo test                        # unit + flow tests (each #[sqlx::test] gets a fresh DB)
+cargo test --test flows <name>    # one flow test from backend/tests/flows.rs
 cargo fmt -- --check && cargo clippy -- -D warnings   # what CI runs
 ```
 
@@ -29,6 +34,11 @@ npm run build    # type-check + build to site/dist
 ```
 
 **API types:** with the server running, `npm run openapi` from the repo root regenerates `backend/openapi.json` and `frontend/api/types.ts`. Commit both whenever the API changes.
+
+## Backend architecture
+- `src/lib.rs` builds the router (`app(state)`) and the utoipa `ApiDoc`; handlers live in `src/routes/*`, each annotated with `#[utoipa::path]` so they appear in `openapi.json`.
+- Auth: the app signs in with a Google ID token, which `src/auth.rs` verifies and exchanges for our own HS256 session JWT. Handlers take the `AuthUser` extractor to require a session.
+- `src/access.rs` enforces the `allowed_emails` access list (exact email or `@domain`) when `RESTRICT_ACCESS=true`; `scripts/access.sh` manages it.
 
 ## Rules
 - **Migrations:** add new ones with `sqlx migrate add <description>`. Never edit a migration that has been applied anywhere.
