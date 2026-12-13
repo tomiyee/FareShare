@@ -16,6 +16,8 @@ FareShare is an expense-splitting app. A mobile client (Expo / React Native, in 
 
 The server is the single source of truth. We chose this over peer-to-peer; see [ADR 0001](decisions/0001-client-server-over-p2p.md).
 
+**Bank sync (planned):** the client links banks through Plaid and keeps each Plaid access token on the device; the API uses it per sync to pull transactions into the user's private inbox, rotates it, and never stores it. See [bank-sync/plaid.md](bank-sync/plaid.md) and [ADR 0004](decisions/0004-bank-sync-through-plaid.md).
+
 ## Backend
 
 | Concern | Choice |
