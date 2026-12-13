@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FareShare</title>
+  <meta name="description" content="FareShare: split shared costs with friends, simply.">
+  <style>
+    :root { color-scheme: light dark; --accent: #2f7d5b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.6;
+           background: Canvas; color: CanvasText; display: flex; min-height: 100vh; flex-direction: column; }
+    main { flex: 1; max-width: 42rem; margin: 0 auto; padding: 4rem 1.5rem; }
+    h1 { font-size: clamp(2.5rem, 8vw, 4rem); margin: 0 0 .5rem; color: var(--accent); letter-spacing: -.02em; }
+    .tagline { font-size: 1.25rem; opacity: .8; margin: 0 0 2.5rem; }
+    ul { padding-left: 1.2rem; }
+    li { margin-bottom: .5rem; }
+    .badge { display: inline-block; padding: .3rem .8rem; border-radius: 999px; border: 1px solid var(--accent);
+             color: var(--accent); font-size: .9rem; margin-top: 1.5rem; }
+    footer { text-align: center; padding: 1.5rem; font-size: .85rem; opacity: .6; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>FareShare</h1>
+    <p class="tagline">Split shared costs with friends, without the spreadsheet.</p>
+    <ul>
+      <li>Track shared expenses in one place.</li>
+      <li>See who owes whom at a glance.</li>
+      <li>Sync transactions straight from your bank.</li>
+    </ul>
+    <span class="badge">Coming soon</span>
+  </main>
+  <footer>&copy; <span id="y">2026</span> FareShare</footer>
+  <script>document.getElementById("y").textContent = new Date().getFullYear();</script>
+</body>
+</html>
