@@ -52,3 +52,8 @@ backend/.deploy.env
 backend/.env.neon
 backend/.neon
 backend/node_modules/
+
+# Landing page (site/)
+site/node_modules/
+site/dist/
+site/*.tsbuildinfo
