@@ -1,6 +1,6 @@
 # Hosting the landing page at fareshare.theng.dev
 
-The static page lives in `site/` and is deployed by `.github/workflows/pages.yml`
+The landing page is a Vite + React app in `site/` (run `npm install && npm run dev` there to work on it). It is built and deployed by `.github/workflows/pages.yml`
 on every push to `main` that touches `site/`.
 
 ## 1. Enable GitHub Pages
@@ -12,7 +12,7 @@ on every push to `main` that touches `site/`.
 2. **Source:** choose **GitHub Actions**.
 3. Merge this PR (or run the workflow manually from the Actions tab).
 4. Under **Custom domain**, enter `fareshare.theng.dev` and save. (For Actions
-   deploys the `site/CNAME` file is ignored; this setting is what counts.)
+   deploys the `site/public/CNAME` file is ignored; this setting is what counts.)
 
 ## 2. (Recommended) Verify the domain with GitHub
 

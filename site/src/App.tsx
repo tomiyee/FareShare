@@ -1,0 +1,99 @@
+const features = [
+  {
+    title: "Groups for every occasion",
+    body: "Trips, flats, dinners. Keep each set of shared costs in its own group.",
+  },
+  {
+    title: "Split it your way",
+    body: "Split evenly or set a custom amount for each person, expense by expense.",
+  },
+  {
+    title: "Any currency",
+    body: "Balances are kept per currency, so nobody loses out on exchange rates.",
+  },
+  {
+    title: "Settle up cleanly",
+    body: "See who owes whom at a glance and record payments as they happen.",
+  },
+];
+
+const balances = [
+  { name: "Alex", amount: 42.5 },
+  { name: "Sam", amount: -18.25 },
+  { name: "Jordan", amount: -24.25 },
+];
+
+function Logo() {
+  return (
+    <a href="/" className="logo" aria-label="FareShare home">
+      <img src="/favicon.svg" alt="" width={28} height={28} />
+      FareShare
+    </a>
+  );
+}
+
+function PreviewCard() {
+  return (
+    <div className="preview" aria-hidden="true">
+      <div className="preview-head">
+        <span>Lisbon trip</span>
+        <span className="muted">EUR</span>
+      </div>
+      <div className="preview-expense">
+        <div>
+          <strong>Dinner at Time Out Market</strong>
+          <div className="muted small">Paid by Alex · split 3 ways</div>
+        </div>
+        <strong>€72.75</strong>
+      </div>
+      <div className="preview-balances">
+        {balances.map((b) => (
+          <div key={b.name} className="balance">
+            <span>{b.name}</span>
+            <span className={b.amount >= 0 ? "pos" : "neg"}>
+              {b.amount >= 0 ? "gets back" : "owes"} €{Math.abs(b.amount).toFixed(2)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <>
+      <header className="container nav">
+        <Logo />
+        <a href="#features" className="nav-link">Features</a>
+      </header>
+
+      <main>
+        <section className="container hero">
+          <div>
+            <p className="eyebrow">Coming soon to iOS and Android</p>
+            <h1>Split shared expenses, without the awkward maths.</h1>
+            <p className="lead">
+              FareShare keeps track of who paid for what, so trips, flats and dinners with friends
+              stay fair and settling up takes seconds.
+            </p>
+          </div>
+          <PreviewCard />
+        </section>
+
+        <section id="features" className="container features">
+          {features.map((f) => (
+            <article key={f.title} className="feature">
+              <h2>{f.title}</h2>
+              <p>{f.body}</p>
+            </article>
+          ))}
+        </section>
+      </main>
+
+      <footer className="container footer">
+        <span>© {new Date().getFullYear()} FareShare</span>
+      </footer>
+    </>
+  );
+}
