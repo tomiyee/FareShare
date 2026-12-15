@@ -9,6 +9,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "test": "jest --watchAll",
+    "test:ci": "jest",
+    "e2e": "maestro test .maestro",
     "openapi": "sh ../scripts/generate-types.sh",
     "style": "prettier --write .",
     "style-check": "prettier --check .",
