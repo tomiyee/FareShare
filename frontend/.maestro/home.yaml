@@ -1,0 +1,12 @@
+# Smoke test: the app opens on the Home tab and the tabs navigate.
+# Run with: npm run e2e (needs the app installed on a device or emulator)
+appId: host.exp.exponent
+---
+- launchApp
+- extendedWaitUntil:
+    visible: 'Home Page'
+    timeout: 30000
+- tapOn: 'Expense'
+- tapOn: 'Account'
+- tapOn: 'Home'
+- assertVisible: 'Home Page'
