@@ -8,7 +8,9 @@
 # Then in WSL:
 #   source scripts/adb-wsl.sh   # exports ADB_SERVER_SOCKET for this shell
 #   adb devices
-set -euo pipefail
+# Strict mode only when executed: when sourced it would leak into the user's
+# interactive shell (a failing command would then close the terminal).
+(return 0 2>/dev/null) || set -euo pipefail
 
 port="${ADB_PORT:-5037}"
 
