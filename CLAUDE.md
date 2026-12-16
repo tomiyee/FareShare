@@ -47,3 +47,6 @@ npm run build    # type-check + build to site/dist
 - **CI is path-filtered:** backend checks run only for `backend/**`, frontend checks only for `frontend/**`.
 - **Deploys:** backend deploys to Render on push to `main` touching `backend/**` (`.github/workflows/deploy.yml`, runbook `docs/runbooks/deploy.md`). The landing page deploys on push to `main` touching `site/**` (`.github/workflows/pages.yml`, setup in `docs/github-pages-godaddy.md`).
 - **Landing page copy** must only claim features the app actually has (e.g. splits are even or custom amounts; there are no percentage/share splits).
+
+## Mobile testing
+Jest (`npm run test:ci`), Maestro (`npm run e2e`), mobile-mcp and the WSL2 adb bridge (`scripts/adb-wsl.sh`) are described in `.claude/skills/mobile-testing/SKILL.md`.
