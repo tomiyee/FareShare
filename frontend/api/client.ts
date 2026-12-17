@@ -1,4 +1,5 @@
-import createClient from 'openapi-fetch';
+import { getToken, notifyUnauthorized } from '@/auth/session';
+import createClient, { Middleware } from 'openapi-fetch';
 import { paths } from './types';
 
 /**
@@ -8,6 +9,35 @@ import { paths } from './types';
  */
 const baseUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
 
-const client = createClient<paths>({ baseUrl });
+/**
+ * Adds `Authorization: Bearer <jwt>` when signed in. A 401 on any other route
+ * than `/v1/auth/*` means the session expired or the email left the access
+ * list, so it signs the user out.
+ */
+const authMiddleware: Middleware = {
+  onRequest({ request }) {
+    const token = getToken();
+    if (token) request.headers.set('Authorization', `Bearer ${token}`);
+    return request;
+  },
+  onResponse({ request, response }) {
+    const isAuthRoute = new URL(request.url).pathname.startsWith('/v1/auth/');
+    if (response.status === 401 && !isAuthRoute) notifyUnauthorized();
+    return response;
+  },
+};
+
+/**
+ * In demo mode, answer requests from fixtures. The `__DEV__` check keeps the
+ * mocks out of release bundles.
+ */
+const demoFetch: typeof fetch | undefined =
+  __DEV__ && process.env.EXPO_PUBLIC_DEMO_MODE === 'true'
+    ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('@/mocks/mockFetch').mockFetch
+    : undefined;
+
+const client = createClient<paths>({ baseUrl, fetch: demoFetch });
+client.use(authMiddleware);
 
 export default client;
