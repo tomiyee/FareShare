@@ -65,10 +65,13 @@ export function AuthProvider(props: AuthProviderProps) {
   }, []);
 
   const signOut = useCallback(async () => {
-    if (DEMO_MODE) setMemoryToken(null);
-    else await clearToken();
-    queryClient.clear();
-    setStatus('signed-out');
+    try {
+      if (DEMO_MODE) setMemoryToken(null);
+      else await clearToken();
+    } finally {
+      queryClient.clear();
+      setStatus('signed-out');
+    }
   }, [queryClient]);
 
   useEffect(

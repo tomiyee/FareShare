@@ -22,7 +22,12 @@ const authMiddleware: Middleware = {
   },
   onResponse({ request, response }) {
     const isAuthRoute = new URL(request.url).pathname.startsWith('/v1/auth/');
-    if (response.status === 401 && !isAuthRoute) notifyUnauthorized();
+    // Ignore a 401 for a token that is no longer current (e.g. a stale
+    // request that returns after a new sign-in).
+    const token = getToken();
+    const sentCurrentToken =
+      token !== null && request.headers.get('Authorization') === `Bearer ${token}`;
+    if (response.status === 401 && !isAuthRoute && sentCurrentToken) notifyUnauthorized();
     return response;
   },
 };
