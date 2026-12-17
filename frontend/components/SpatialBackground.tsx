@@ -1,59 +1,22 @@
 import { colors } from '@/constants/theme';
+import { LinearGradient } from 'expo-linear-gradient';
 import { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 type SpatialBackgroundProps = {
   /** Screen content drawn on top of the backdrop */
   children?: ReactNode;
 };
 
-type OrbProps = {
-  /** Orb colour */
-  color: string;
-  /** Orb centre as a fraction of the screen width and height */
-  at: { x: `${number}%`; y: `${number}%` };
-};
-
-/** Overlapping bands that darken towards #0F3460 at the bottom, like a linear gradient */
-const SHADE_BANDS = Array.from({ length: 10 }, (_, i) => `${i * 10}%` as const);
-
-/** Concentric rings with falling opacity, to imitate a soft radial gradient */
-const ORB_RINGS = Array.from({ length: 12 }, (_, i) => ({
-  size: 560 - i * 40,
-  opacity: 0.02,
-}));
-
 /**
- * A blurred colour orb for the glass panels to refract.
- *
- * @example
- * <Orb color={colors.orbPurple} at={{ x: '25%', y: '25%' }} />
+ * The two light orbs, as in the CSS backdrop:
+ * `radial-gradient(circle at X Y, color / 0.25, transparent 35%)`.
  */
-function Orb(props: OrbProps) {
-  const { color, at } = props;
-  return (
-    <View
-      pointerEvents="none"
-      style={[styles.orbAnchor, { left: at.x, top: at.y }]}
-    >
-      {ORB_RINGS.map((ring) => (
-        <View
-          key={ring.size}
-          style={{
-            position: 'absolute',
-            width: ring.size,
-            height: ring.size,
-            left: -ring.size / 2,
-            top: -ring.size / 2,
-            borderRadius: ring.size / 2,
-            backgroundColor: color,
-            opacity: ring.opacity,
-          }}
-        />
-      ))}
-    </View>
-  );
-}
+const ORBS = [
+  { id: 'orbPurple', color: colors.orbPurple, x: 0.25, y: 0.25 },
+  { id: 'orbBlue', color: colors.orbBlue, x: 0.75, y: 0.75 },
+] as const;
 
 /**
  * The deep navy Spatial UI backdrop with purple and blue light orbs.
@@ -66,13 +29,49 @@ function Orb(props: OrbProps) {
  */
 export function SpatialBackground(props: SpatialBackgroundProps) {
   const { children } = props;
+  const { width, height } = useWindowDimensions();
+  // CSS sizes a `circle` gradient to the farthest corner by default
+  const radius = 0.75 * Math.hypot(width, height);
+
   return (
     <View style={styles.root}>
-      {SHADE_BANDS.map((top) => (
-        <View key={top} pointerEvents="none" style={[styles.shade, { top }]} />
-      ))}
-      <Orb color={colors.orbPurple} at={{ x: '25%', y: '25%' }} />
-      <Orb color={colors.orbBlue} at={{ x: '75%', y: '75%' }} />
+      <LinearGradient
+        pointerEvents="none"
+        colors={[colors.backdropStart, colors.backdropMid, colors.backdropEnd]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <Svg
+        pointerEvents="none"
+        width={width}
+        height={height}
+        style={StyleSheet.absoluteFill}
+      >
+        <Defs>
+          {ORBS.map((orb) => (
+            <RadialGradient
+              key={orb.id}
+              id={orb.id}
+              gradientUnits="userSpaceOnUse"
+              cx={orb.x * width}
+              cy={orb.y * height}
+              r={radius}
+            >
+              <Stop offset={0} stopColor={orb.color} stopOpacity={0.25} />
+              <Stop offset={0.35} stopColor={orb.color} stopOpacity={0} />
+            </RadialGradient>
+          ))}
+        </Defs>
+        {ORBS.map((orb) => (
+          <Rect
+            key={orb.id}
+            width={width}
+            height={height}
+            fill={`url(#${orb.id})`}
+          />
+        ))}
+      </Svg>
       {children}
     </View>
   );
@@ -83,15 +82,5 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.backdropStart,
     overflow: 'hidden',
-  },
-  shade: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: colors.backdropEnd,
-    opacity: 0.1,
-  },
-  orbAnchor: {
-    position: 'absolute',
-    width: 0,
-    height: 0,
   },
 });

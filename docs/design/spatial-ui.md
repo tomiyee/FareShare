@@ -23,6 +23,8 @@ Font: the system font (`-apple-system`, SF Pro, Segoe UI). Weight 500 for button
 
 Sources of truth: `frontend/constants/theme.ts` (app) and the `:root` block in `site/src/styles.css` (landing page). Change a value there, not inline.
 
+In the app, `SpatialBackground` draws the backdrop with `expo-linear-gradient` and `react-native-svg` radial gradients. Do not fake gradients with stacked translucent views: they show visible bands.
+
 ## Components
 
 | Concept | App (React Native) | Landing page (CSS class) |
