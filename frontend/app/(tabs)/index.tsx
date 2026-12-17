@@ -6,6 +6,12 @@ import { screenStyles } from '@/constants/screen';
 import { useQuery } from '@tanstack/react-query';
 import { View } from 'react-native';
 
+/**
+ * Home tab: a glass panel with the title and the status of the test user query.
+ *
+ * @example
+ * <Home />
+ */
 export default function Home() {
   const { data, isPending, isError } = useQuery({
     queryKey: ['test'],

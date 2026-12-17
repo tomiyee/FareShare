@@ -44,6 +44,12 @@ const balances = [
   { name: "Jordan", amount: -24.25 },
 ];
 
+/**
+ * FareShare logo link to the home page.
+ *
+ * @example
+ * <Logo />
+ */
 function Logo() {
   return (
     <a href="/" className="logo" aria-label="FareShare home">
@@ -53,6 +59,12 @@ function Logo() {
   );
 }
 
+/**
+ * Decorative glass panel that previews a group expense and balances.
+ *
+ * @example
+ * <PreviewCard />
+ */
 function PreviewCard() {
   return (
     <div className="panel preview" aria-hidden="true">
@@ -81,6 +93,12 @@ function PreviewCard() {
   );
 }
 
+/**
+ * Landing page: nav, hero with preview panel, feature cards and footer.
+ *
+ * @example
+ * <App />
+ */
 export default function App() {
   usePanelLighting();
   return (

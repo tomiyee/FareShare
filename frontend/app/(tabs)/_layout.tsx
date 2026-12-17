@@ -4,7 +4,12 @@ import { BlurView } from 'expo-blur';
 import { Tabs } from 'expo-router';
 import { Platform, StyleSheet, View } from 'react-native';
 
-/** Glass fill behind the floating tab bar (blurred on iOS) */
+/**
+ * Glass fill behind the floating tab bar (blurred on iOS).
+ *
+ * @example
+ * <Tabs screenOptions={{ tabBarBackground: TabBarBackground }} />
+ */
 const TabBarBackground = () =>
   Platform.OS === 'ios' ? (
     <BlurView intensity={40} tint="dark" style={styles.tabBarFill} />
@@ -12,6 +17,12 @@ const TabBarBackground = () =>
     <View style={[styles.tabBarFill, styles.tabBarFillSolid]} />
   );
 
+/**
+ * Tab navigator with a floating glass pill tab bar.
+ *
+ * @example
+ * <TabsLayout />
+ */
 const TabsLayout = () => {
   return (
     <Tabs

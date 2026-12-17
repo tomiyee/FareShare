@@ -15,10 +15,7 @@ type OrbProps = {
 };
 
 /** Overlapping bands that darken towards #0F3460 at the bottom, like a linear gradient */
-const SHADE_BANDS = Array.from(
-  { length: 10 },
-  (_, i) => `${i * 10}%` as const,
-);
+const SHADE_BANDS = Array.from({ length: 10 }, (_, i) => `${i * 10}%` as const);
 
 /** Concentric rings with falling opacity, to imitate a soft radial gradient */
 const ORB_RINGS = Array.from({ length: 12 }, (_, i) => ({
@@ -72,11 +69,7 @@ export function SpatialBackground(props: SpatialBackgroundProps) {
   return (
     <View style={styles.root}>
       {SHADE_BANDS.map((top) => (
-        <View
-          key={top}
-          pointerEvents="none"
-          style={[styles.shade, { top }]}
-        />
+        <View key={top} pointerEvents="none" style={[styles.shade, { top }]} />
       ))}
       <Orb color={colors.orbPurple} at={{ x: '25%', y: '25%' }} />
       <Orb color={colors.orbBlue} at={{ x: '75%', y: '75%' }} />

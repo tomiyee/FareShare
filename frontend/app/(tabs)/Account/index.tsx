@@ -4,6 +4,12 @@ import { Typography } from '@/components/Typography';
 import { screenStyles } from '@/constants/screen';
 import { View } from 'react-native';
 
+/**
+ * Account tab: a glass panel placeholder.
+ *
+ * @example
+ * <Account />
+ */
 export default function Account() {
   return (
     <SpatialBackground>

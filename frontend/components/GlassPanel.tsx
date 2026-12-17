@@ -36,13 +36,7 @@ type GlassPanelProps = {
  * </GlassPanel>
  */
 export function GlassPanel(props: GlassPanelProps) {
-  const {
-    children,
-    card = false,
-    onPress,
-    accessibilityLabel,
-    style,
-  } = props;
+  const { children, card = false, onPress, accessibilityLabel, style } = props;
   const reduceMotion = useReducedMotion();
   const [pressed, setPressed] = useState(false);
 

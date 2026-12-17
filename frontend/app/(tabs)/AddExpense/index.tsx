@@ -4,6 +4,12 @@ import { Typography } from '@/components/Typography';
 import { screenStyles } from '@/constants/screen';
 import { View } from 'react-native';
 
+/**
+ * Add expense tab: a glass panel placeholder.
+ *
+ * @example
+ * <AddExpense />
+ */
 export default function AddExpense() {
   return (
     <SpatialBackground>

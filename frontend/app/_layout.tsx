@@ -20,6 +20,12 @@ const spatialTheme: Theme = {
   },
 };
 
+/**
+ * Root layout: Spatial UI dark theme, query client and the root stack.
+ *
+ * @example
+ * <RootLayout />
+ */
 export default function RootLayout() {
   return (
     <ThemeProvider value={spatialTheme}>
