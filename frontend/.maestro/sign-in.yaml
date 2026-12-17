@@ -1,0 +1,15 @@
+# The sign-in screen and the sign-in / sign-out round trip, without Google.
+# Needs Metro with EXPO_PUBLIC_DEMO_MODE=true and EXPO_PUBLIC_DEMO_SIGNED_OUT=true.
+appId: host.exp.exponent
+---
+- launchApp
+- openLink: ${EXPO_URL || 'exp://127.0.0.1:8081'}
+- extendedWaitUntil:
+    visible: 'Sign in with Google'
+    timeout: 30000
+- takeScreenshot: sign-in
+- tapOn: 'Sign in with Google'
+- assertVisible: 'Home Page'
+- tapOn: 'Account'
+- tapOn: 'Sign out'
+- assertVisible: 'Sign in with Google'

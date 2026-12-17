@@ -1,5 +1,6 @@
 # Smoke test: the app opens on the Home tab and the tabs navigate.
-# Run with: npm run e2e. Needs Expo Go on the device and Metro running.
+# Run with: npm run e2e. Needs Expo Go on the device and Metro running in demo
+# mode (EXPO_PUBLIC_DEMO_MODE=true), so the app opens signed in.
 # launchApp only opens Expo Go, so openLink loads the project. Set EXPO_URL to
 # override; the default needs `adb reverse tcp:8081 tcp:8081`.
 appId: host.exp.exponent
