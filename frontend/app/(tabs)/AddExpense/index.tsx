@@ -1,15 +1,17 @@
-import { View, Text } from 'react-native';
+import { GlassPanel } from '@/components/GlassPanel';
+import { SpatialBackground } from '@/components/SpatialBackground';
+import { Typography } from '@/components/Typography';
+import { screenStyles } from '@/constants/screen';
+import { View } from 'react-native';
 
 export default function AddExpense() {
   return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-      }}
-    >
-      <Text>Add Expense Page</Text>
-    </View>
+    <SpatialBackground>
+      <View style={screenStyles.center}>
+        <GlassPanel style={screenStyles.panel}>
+          <Typography variant="title">Add Expense Page</Typography>
+        </GlassPanel>
+      </View>
+    </SpatialBackground>
   );
 }

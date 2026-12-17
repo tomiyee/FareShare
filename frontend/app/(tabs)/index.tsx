@@ -1,7 +1,10 @@
 import client from '@/api/client';
+import { GlassPanel } from '@/components/GlassPanel';
+import { SpatialBackground } from '@/components/SpatialBackground';
 import { Typography } from '@/components/Typography';
+import { screenStyles } from '@/constants/screen';
 import { useQuery } from '@tanstack/react-query';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 export default function Home() {
   const { data, isPending, isError } = useQuery({
@@ -18,17 +21,15 @@ export default function Home() {
   });
 
   return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-      }}
-    >
-      <Text>Home Page</Text>
-      <Typography>
-        {isPending ? 'Loading...' : isError ? 'Error' : data?.name}
-      </Typography>
-    </View>
+    <SpatialBackground>
+      <View style={screenStyles.center}>
+        <GlassPanel style={screenStyles.panel}>
+          <Typography variant="title">Home Page</Typography>
+          <Typography variant="muted">
+            {isPending ? 'Loading...' : isError ? 'Error' : data?.name}
+          </Typography>
+        </GlassPanel>
+      </View>
+    </SpatialBackground>
   );
 }
