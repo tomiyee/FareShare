@@ -4,6 +4,8 @@ module.exports = {
   env: {
     // This tells ESLint to recognize Jest globals like `it` and `expect`
     jest: true,
+    // fetch, Request, Response and URL are globals in React Native
+    browser: true,
   },
   extends: [
     'expo',
