@@ -1,7 +1,8 @@
+import { useAuth } from '@/auth/AuthProvider';
 import { IconSymbol } from '@/components/ui/IconSymbol';
 import { colors, radii, shadows } from '@/constants/theme';
 import { BlurView } from 'expo-blur';
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import { Platform, StyleSheet, View } from 'react-native';
 
 /**
@@ -18,12 +19,15 @@ const TabBarBackground = () =>
   );
 
 /**
- * Tab navigator with a floating glass pill tab bar.
+ * Tab navigator with a floating glass pill tab bar. Signed-out users go to `/sign-in`.
  *
  * @example
  * <TabsLayout />
  */
 const TabsLayout = () => {
+  const { status } = useAuth();
+  if (status === 'signed-out') return <Redirect href="/sign-in" />;
+
   return (
     <Tabs
       screenOptions={{

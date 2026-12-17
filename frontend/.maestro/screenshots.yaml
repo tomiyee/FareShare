@@ -1,0 +1,16 @@
+# Screenshot every tab with demo data, for before/after sets in PRs.
+# Needs Metro in demo mode: EXPO_PUBLIC_DEMO_MODE=true npx expo start --clear
+# Screenshots are saved as tab-<name>.png in the directory Maestro runs from.
+appId: host.exp.exponent
+---
+- launchApp
+- openLink: ${EXPO_URL || 'exp://127.0.0.1:8081'}
+- extendedWaitUntil:
+    visible: 'Home Page'
+    timeout: 30000
+- takeScreenshot: tab-home
+- tapOn: 'Expense'
+- takeScreenshot: tab-expense
+- tapOn: 'Account'
+- assertVisible: 'Demo User'
+- takeScreenshot: tab-account
