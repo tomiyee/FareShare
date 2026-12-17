@@ -46,6 +46,7 @@ npm run build    # type-check + build to site/dist
 - **Repo is public** (or about to be): never commit tokens, connection strings or personal data. Changes to `main` go through a squash-merged PR (a ruleset will enforce this once the repo is public).
 - **CI is path-filtered:** backend checks run only for `backend/**`, frontend checks only for `frontend/**`.
 - **Deploys:** backend deploys to Render on push to `main` touching `backend/**` (`.github/workflows/deploy.yml`, runbook `docs/runbooks/deploy.md`). The landing page deploys on push to `main` touching `site/**` (`.github/workflows/pages.yml`, setup in `docs/github-pages-godaddy.md`).
+- **Visual style:** the app and the landing page follow the Spatial UI style guide in `docs/design/spatial-ui.md` (glass panels, dark backdrop, WCAG AA). Read it before any UI change.
 - **Landing page copy** must only claim features the app actually has (e.g. splits are even or custom amounts; there are no percentage/share splits).
 
 ## Mobile testing

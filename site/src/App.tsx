@@ -1,3 +1,24 @@
+import { useEffect } from "react";
+
+/**
+ * Pointer-tracked lighting: sets --mx/--my on the panel under the pointer so
+ * its highlight follows the pointer. Off when the user prefers reduced motion.
+ */
+function usePanelLighting() {
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const onMove = (e: PointerEvent) => {
+      const panel = (e.target as Element | null)?.closest<HTMLElement>(".panel");
+      if (!panel) return;
+      const rect = panel.getBoundingClientRect();
+      panel.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+      panel.style.setProperty("--my", `${e.clientY - rect.top}px`);
+    };
+    document.addEventListener("pointermove", onMove);
+    return () => document.removeEventListener("pointermove", onMove);
+  }, []);
+}
+
 const features = [
   {
     title: "Groups for every occasion",
@@ -23,6 +44,12 @@ const balances = [
   { name: "Jordan", amount: -24.25 },
 ];
 
+/**
+ * FareShare logo link to the home page.
+ *
+ * @example
+ * <Logo />
+ */
 function Logo() {
   return (
     <a href="/" className="logo" aria-label="FareShare home">
@@ -32,14 +59,20 @@ function Logo() {
   );
 }
 
+/**
+ * Decorative glass panel that previews a group expense and balances.
+ *
+ * @example
+ * <PreviewCard />
+ */
 function PreviewCard() {
   return (
-    <div className="preview" aria-hidden="true">
+    <div className="panel preview" aria-hidden="true">
       <div className="preview-head">
         <span>Lisbon trip</span>
         <span className="muted">EUR</span>
       </div>
-      <div className="preview-expense">
+      <div className="panel card preview-expense">
         <div>
           <strong>Dinner at Time Out Market</strong>
           <div className="muted small">Paid by Alex · split 3 ways</div>
@@ -60,12 +93,19 @@ function PreviewCard() {
   );
 }
 
+/**
+ * Landing page: nav, hero with preview panel, feature cards and footer.
+ *
+ * @example
+ * <App />
+ */
 export default function App() {
+  usePanelLighting();
   return (
     <>
       <header className="container nav">
         <Logo />
-        <a href="#features" className="nav-link">Features</a>
+        <a href="#features" className="button nav-link">Features</a>
       </header>
 
       <main>
@@ -83,7 +123,7 @@ export default function App() {
 
         <section id="features" className="container features">
           {features.map((f) => (
-            <article key={f.title} className="feature">
+            <article key={f.title} className="panel card feature">
               <h2>{f.title}</h2>
               <p>{f.body}</p>
             </article>
