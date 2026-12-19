@@ -1,4 +1,4 @@
-import { SplitItem } from '@/lib/quickSplit';
+import { SeatPosition, SplitItem, TableShape } from '@/lib/quickSplit';
 import React, { createContext, useContext, useState } from 'react';
 
 export type SplitStep = 'people' | 'items' | 'total' | 'result';
@@ -6,6 +6,10 @@ export type SplitStep = 'people' | 'items' | 'total' | 'result';
 type QuickSplitState = {
   step: SplitStep;
   people: number;
+  /** Table outline. */
+  shape: TableShape;
+  /** Seat positions the user dragged into place; null means the default layout for the shape. */
+  positions: SeatPosition[] | null;
   items: SplitItem[];
   draftCost: string;
   draftSharedBy: number[];
@@ -16,6 +20,8 @@ type QuickSplitState = {
 const initial: QuickSplitState = {
   step: 'people',
   people: 4,
+  shape: 'round',
+  positions: null,
   items: [],
   draftCost: '',
   draftSharedBy: [],

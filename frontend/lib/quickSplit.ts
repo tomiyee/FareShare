@@ -56,3 +56,37 @@ export function computeOwed(
 ): number[] {
   return apportion(totalCents, subtotalShares(people, items));
 }
+
+/** Shape of the table drawn on the quick split screen. */
+export type TableShape = 'round' | 'rect';
+
+/** A seat position as fractions (0–1) of the table area's width and height. */
+export type SeatPosition = { x: number; y: number };
+
+/** Default seats for `people`: evenly around a circle, or evenly along a rectangle's edge. */
+export function defaultSeatPositions(
+  people: number,
+  shape: TableShape,
+): SeatPosition[] {
+  const r = 0.4;
+  if (shape === 'round') {
+    return Array.from({ length: people }, (_, i) => {
+      const a = (2 * Math.PI * i) / people - Math.PI / 2;
+      return { x: 0.5 + r * Math.cos(a), y: 0.5 + r * Math.sin(a) };
+    });
+  }
+  // Walk the perimeter of a rectangle (x 0.1–0.9, y 0.2–0.8) clockwise from the top middle.
+  const w = 0.8;
+  const h = 0.6;
+  const perimeter = 2 * (w + h);
+  return Array.from({ length: people }, (_, i) => {
+    let d = ((i + 0.5) / people) * perimeter;
+    if (d < w) return { x: 0.1 + d, y: 0.2 };
+    d -= w;
+    if (d < h) return { x: 0.9, y: 0.2 + d };
+    d -= h;
+    if (d < w) return { x: 0.9 - d, y: 0.8 };
+    d -= w;
+    return { x: 0.1, y: 0.8 - d };
+  });
+}

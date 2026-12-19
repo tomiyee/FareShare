@@ -5,7 +5,9 @@ import { colors, radii } from '@/constants/theme';
 import {
   computeOwed,
   formatCents,
+  defaultSeatPositions,
   parseCents,
+  SeatPosition,
   subtotalShares,
 } from '@/lib/quickSplit';
 import React, { useState } from 'react';
@@ -83,6 +85,7 @@ function venmoUrl(username: string): string {
 export default function QuickSplit() {
   const s = useQuickSplit();
   const [showQr, setShowQr] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const subtotal = s.items.reduce((sum, i) => sum + i.cents, 0);
   const draftCents = parseCents(s.draftCost);
   const draftValid =
@@ -112,6 +115,38 @@ export default function QuickSplit() {
         : [...s.draftSharedBy, seat],
     });
 
+  /** Seats the current layout, or the default one, as an editable list. */
+  const currentSeats = () =>
+    s.positions && s.positions.length === s.people
+      ? s.positions
+      : defaultSeatPositions(s.people, s.shape);
+
+  const moveSeat = (seat: number, position: SeatPosition) =>
+    s.update({
+      positions: currentSeats().map((p, i) => (i === seat ? position : p)),
+    });
+
+  /** Changes the head count; keeps dragged seats and drops the removed person from every item. */
+  const setPeople = (people: number) => {
+    const positions = s.positions
+      ? people > s.people
+        ? [
+            ...currentSeats(),
+            ...defaultSeatPositions(people, s.shape).slice(s.people),
+          ]
+        : currentSeats().slice(0, people)
+      : null;
+    const keep = (seats: number[]) => seats.filter((x) => x < people);
+    s.update({
+      people,
+      positions,
+      draftSharedBy: keep(s.draftSharedBy),
+      items: s.items
+        .map((item) => ({ ...item, sharedBy: keep(item.sharedBy) }))
+        .filter((item) => item.sharedBy.length > 0),
+    });
+  };
+
   let body: React.ReactNode;
   if (s.step === 'people') {
     body = (
@@ -122,17 +157,45 @@ export default function QuickSplit() {
             label="−"
             secondary
             disabled={s.people <= 2}
-            onPress={() => s.update({ people: s.people - 1 })}
+            onPress={() => setPeople(s.people - 1)}
           />
           <Text style={styles.count}>{s.people}</Text>
           <Button
             label="+"
             secondary
             disabled={s.people >= 12}
-            onPress={() => s.update({ people: s.people + 1 })}
+            onPress={() => setPeople(s.people + 1)}
           />
         </View>
-        <Table people={s.people} center={`${s.people}`} caption="people" />
+        <View style={styles.stepper}>
+          <Button
+            label="Round"
+            secondary={s.shape !== 'round'}
+            onPress={() => s.update({ shape: 'round', positions: null })}
+          />
+          <Button
+            label="Rectangle"
+            secondary={s.shape !== 'rect'}
+            onPress={() => s.update({ shape: 'rect', positions: null })}
+          />
+        </View>
+        <Text style={styles.hint}>Drag people to where they sit.</Text>
+        <Table
+          people={s.people}
+          shape={s.shape}
+          positions={s.positions}
+          center={`${s.people}`}
+          caption="people"
+          onSeatMove={moveSeat}
+          onDragChange={setDragging}
+        />
+        {s.positions ? (
+          <Button
+            label="Reset seats"
+            secondary
+            onPress={() => s.update({ positions: null })}
+          />
+        ) : null}
         <Button
           label="Next: add items"
           onPress={() => s.update({ step: 'items' })}
@@ -154,6 +217,8 @@ export default function QuickSplit() {
         <Text style={styles.hint}>Tap everyone who shared this item.</Text>
         <Table
           people={s.people}
+          shape={s.shape}
+          positions={s.positions}
           center={formatCents(subtotal)}
           caption="subtotal"
           selected={s.draftSharedBy}
@@ -231,6 +296,8 @@ export default function QuickSplit() {
         <Text style={styles.title}>Who owes what</Text>
         <Table
           people={s.people}
+          shape={s.shape}
+          positions={s.positions}
           center={formatCents(totalCents ?? 0)}
           caption={`total · subtotal ${formatCents(subtotal)}`}
           seatDetail={(i) => formatCents(owed[i] ?? 0)}
@@ -287,6 +354,7 @@ export default function QuickSplit() {
           <ScrollView
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
+            scrollEnabled={!dragging}
           >
             {body}
           </ScrollView>
