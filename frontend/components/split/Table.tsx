@@ -1,3 +1,4 @@
+import { colors } from '@/constants/theme';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 type TableProps = {
@@ -92,24 +93,28 @@ const styles = StyleSheet.create({
     borderRadius: TABLE / 2,
     left: (SIZE - TABLE) / 2,
     top: (SIZE - TABLE) / 2,
-    backgroundColor: '#c8a27a',
+    backgroundColor: colors.glassFill,
+    borderWidth: 1,
+    borderColor: colors.glass,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  center: { fontSize: 24, fontWeight: '700', color: '#fff' },
-  caption: { fontSize: 12, color: '#fff' },
+  center: { fontSize: 24, fontWeight: '700', color: colors.white },
+  caption: { fontSize: 12, color: colors.textMuted },
   seat: {
     position: 'absolute',
     width: SEAT,
     height: SEAT,
     borderRadius: SEAT / 2,
-    backgroundColor: '#e5e7eb',
+    backgroundColor: colors.glassFill,
+    borderWidth: 1,
+    borderColor: colors.glass,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 2,
   },
-  seatOn: { backgroundColor: '#0a7ea4' },
-  seatText: { fontWeight: '700', color: '#111' },
-  seatTextOn: { color: '#fff' },
-  detail: { fontSize: 10, color: '#111' },
+  seatOn: { backgroundColor: colors.blue, borderColor: colors.glassEdgeBright },
+  seatText: { fontWeight: '700', color: colors.white },
+  seatTextOn: { color: colors.white },
+  detail: { fontSize: 10, color: colors.textMuted },
 });

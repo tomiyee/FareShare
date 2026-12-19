@@ -1,5 +1,7 @@
 import { useQuickSplit } from '@/components/split/QuickSplitContext';
+import { SpatialBackground } from '@/components/SpatialBackground';
 import { Table } from '@/components/split/Table';
+import { colors, radii } from '@/constants/theme';
 import {
   computeOwed,
   formatCents,
@@ -144,6 +146,7 @@ export default function QuickSplit() {
         <TextInput
           style={styles.input}
           placeholder="Cost, e.g. 12.50"
+          placeholderTextColor={colors.textMuted}
           keyboardType="decimal-pad"
           value={s.draftCost}
           onChangeText={(draftCost) => s.update({ draftCost })}
@@ -203,6 +206,7 @@ export default function QuickSplit() {
         <TextInput
           style={styles.input}
           placeholder="Total, e.g. 84.20"
+          placeholderTextColor={colors.textMuted}
           keyboardType="decimal-pad"
           value={s.totalText}
           onChangeText={(totalText) => s.update({ totalText })}
@@ -252,6 +256,7 @@ export default function QuickSplit() {
         <TextInput
           style={styles.input}
           placeholder="@username"
+          placeholderTextColor={colors.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
           value={s.venmo}
@@ -273,80 +278,98 @@ export default function QuickSplit() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <KeyboardAvoidingView
-        style={styles.safe}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
+    <SpatialBackground>
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <KeyboardAvoidingView
+          style={styles.safe}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          {body}
-        </ScrollView>
-      </KeyboardAvoidingView>
-      <Modal
-        visible={showQr}
-        animationType="slide"
-        onRequestClose={() => setShowQr(false)}
-      >
-        <Pressable style={styles.qrScreen} onPress={() => setShowQr(false)}>
-          {venmo ? <QRCode value={venmoUrl(venmo)} size={260} /> : null}
-          <Text style={styles.qrName}>@{venmo}</Text>
-          <Text style={styles.hint}>Scan to pay on Venmo. Tap to close.</Text>
-        </Pressable>
-      </Modal>
-    </SafeAreaView>
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+          >
+            {body}
+          </ScrollView>
+        </KeyboardAvoidingView>
+        <Modal
+          visible={showQr}
+          animationType="slide"
+          onRequestClose={() => setShowQr(false)}
+        >
+          <Pressable style={styles.qrScreen} onPress={() => setShowQr(false)}>
+            {venmo ? <QRCode value={venmoUrl(venmo)} size={260} /> : null}
+            <Text style={styles.qrName}>@{venmo}</Text>
+            <Text style={styles.qrHint}>
+              Scan to pay on Venmo. Tap to close.
+            </Text>
+          </Pressable>
+        </Modal>
+      </SafeAreaView>
+    </SpatialBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#fff' },
-  content: { padding: 20, paddingBottom: 120, gap: 12 },
-  title: { fontSize: 24, fontWeight: '700', textAlign: 'center' },
-  hint: { color: '#6b7280', textAlign: 'center' },
+  safe: { flex: 1 },
+  content: { padding: 20, paddingBottom: 140, gap: 12 },
+  title: {
+    color: colors.white,
+    fontSize: 24,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  hint: { color: colors.textMuted, textAlign: 'center' },
   stepper: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: 20,
   },
-  count: { fontSize: 32, fontWeight: '700', minWidth: 48, textAlign: 'center' },
+  count: {
+    color: colors.white,
+    fontSize: 32,
+    fontWeight: '700',
+    minWidth: 48,
+    textAlign: 'center',
+  },
   input: {
     borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 10,
-    padding: 12,
+    borderColor: colors.glass,
+    borderRadius: radii.panel,
+    backgroundColor: colors.glassFill,
+    color: colors.white,
+    padding: 14,
     fontSize: 18,
   },
   button: {
-    backgroundColor: '#0a7ea4',
-    borderRadius: 10,
+    backgroundColor: colors.blue,
+    borderRadius: radii.pill,
     paddingVertical: 14,
     paddingHorizontal: 20,
     alignItems: 'center',
   },
   buttonSecondary: {
-    backgroundColor: 'transparent',
+    backgroundColor: colors.glassFill,
     borderWidth: 1,
-    borderColor: '#0a7ea4',
+    borderColor: colors.glass,
   },
   buttonDisabled: { opacity: 0.4 },
-  buttonText: { color: '#fff', fontWeight: '600', fontSize: 16 },
-  buttonTextSecondary: { color: '#0a7ea4' },
+  buttonText: { color: colors.white, fontWeight: '600', fontSize: 16 },
+  buttonTextSecondary: { color: colors.white },
   itemRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingVertical: 6,
   },
-  itemText: { fontSize: 16 },
-  remove: { color: '#dc2626' },
+  itemText: { color: colors.white, fontSize: 16 },
+  remove: { color: colors.orange },
   qrScreen: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 16,
-    backgroundColor: '#fff',
+    backgroundColor: colors.white,
   },
   qrName: { fontSize: 28, fontWeight: '700' },
+  qrHint: { color: '#4b5563', textAlign: 'center' },
 });
