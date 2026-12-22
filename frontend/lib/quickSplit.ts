@@ -75,18 +75,19 @@ export function defaultSeatPositions(
       return { x: 0.5 + r * Math.cos(a), y: 0.5 + r * Math.sin(a) };
     });
   }
-  // Walk the perimeter of a rectangle (x 0.1–0.9, y 0.2–0.8) clockwise from the top middle.
-  const w = 0.8;
-  const h = 0.6;
-  const perimeter = 2 * (w + h);
-  return Array.from({ length: people }, (_, i) => {
-    let d = ((i + 0.5) / people) * perimeter;
-    if (d < w) return { x: 0.1 + d, y: 0.2 };
-    d -= w;
-    if (d < h) return { x: 0.9, y: 0.2 + d };
-    d -= h;
-    if (d < w) return { x: 0.9 - d, y: 0.8 };
-    d -= w;
-    return { x: 0.1, y: 0.8 - d };
-  });
+  // Long sides first, split evenly; one or two people go at the ends when the
+  // count is odd or large. Order runs clockwise: top left to right, right end,
+  // bottom right to left, left end.
+  const ends = people <= 2 ? 0 : people % 2 === 1 ? 1 : people >= 6 ? 2 : 0;
+  const top = Math.ceil((people - ends) / 2);
+  const bottom = people - ends - top;
+  const along = (k: number, count: number) => 0.2 + (0.6 * (k + 0.5)) / count;
+  const seats: SeatPosition[] = [];
+  for (let k = 0; k < top; k++) seats.push({ x: along(k, top), y: 0.2 });
+  if (ends >= 1) seats.push({ x: 0.9, y: 0.5 });
+  for (let k = bottom - 1; k >= 0; k--) {
+    seats.push({ x: along(k, bottom), y: 0.8 });
+  }
+  if (ends === 2) seats.push({ x: 0.1, y: 0.5 });
+  return seats;
 }
