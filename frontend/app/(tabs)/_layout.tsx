@@ -1,4 +1,5 @@
 import { useAuth } from '@/auth/AuthProvider';
+import { QuickSplitProvider } from '@/components/split/QuickSplitContext';
 import { IconSymbol } from '@/components/ui/IconSymbol';
 import { colors, radii, shadows } from '@/constants/theme';
 import { BlurView } from 'expo-blur';
@@ -29,47 +30,59 @@ const TabsLayout = () => {
   if (status === 'signed-out') return <Redirect href="/sign-in" />;
 
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.white,
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarActiveBackgroundColor: colors.glass,
-        tabBarBackground: TabBarBackground,
-        tabBarStyle: styles.tabBar,
-        tabBarItemStyle: styles.tabBarItem,
-        tabBarLabelStyle: styles.tabBarLabel,
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Home',
-          tabBarAccessibilityLabel: 'Home',
-          tabBarIcon: ({ color }) => (
-            <IconSymbol name="house.fill" color={color} />
-          ),
+    <QuickSplitProvider>
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          tabBarActiveTintColor: colors.white,
+          tabBarInactiveTintColor: colors.textMuted,
+          tabBarActiveBackgroundColor: colors.glass,
+          tabBarBackground: TabBarBackground,
+          tabBarStyle: styles.tabBar,
+          tabBarItemStyle: styles.tabBarItem,
+          tabBarLabelStyle: styles.tabBarLabel,
         }}
-      />
-      <Tabs.Screen
-        name="AddExpense/index"
-        options={{
-          title: 'Expense',
-          tabBarAccessibilityLabel: 'Add expense',
-          tabBarIcon: ({ color }) => <IconSymbol name="plus" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="Account/index"
-        options={{
-          title: 'Account',
-          tabBarAccessibilityLabel: 'Account',
-          tabBarIcon: ({ color }) => (
-            <IconSymbol name="person.crop.circle.fill" color={color} />
-          ),
-        }}
-      />
-    </Tabs>
+      >
+        <Tabs.Screen
+          name="index"
+          options={{
+            title: 'Home',
+            tabBarAccessibilityLabel: 'Home',
+            tabBarIcon: ({ color }) => (
+              <IconSymbol name="house.fill" color={color} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="Split/index"
+          options={{
+            title: 'Split',
+            tabBarAccessibilityLabel: 'Quick split',
+            tabBarIcon: ({ color }) => (
+              <IconSymbol name="person.3.fill" color={color} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="AddExpense/index"
+          options={{
+            title: 'Expense',
+            tabBarAccessibilityLabel: 'Add expense',
+            tabBarIcon: ({ color }) => <IconSymbol name="plus" color={color} />,
+          }}
+        />
+        <Tabs.Screen
+          name="Account/index"
+          options={{
+            title: 'Account',
+            tabBarAccessibilityLabel: 'Account',
+            tabBarIcon: ({ color }) => (
+              <IconSymbol name="person.crop.circle.fill" color={color} />
+            ),
+          }}
+        />
+      </Tabs>
+    </QuickSplitProvider>
   );
 };
 

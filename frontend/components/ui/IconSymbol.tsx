@@ -12,6 +12,7 @@ const MAPPING = {
   'house.fill': 'home',
   'plus': 'add',
   'person.crop.circle.fill': 'account-circle',
+  'person.3.fill': 'groups',
 } as const satisfies Partial<
   Record<
     import('expo-symbols').SymbolViewProps['name'],
